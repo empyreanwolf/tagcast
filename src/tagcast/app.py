@@ -452,6 +452,8 @@ class Handler(SimpleHTTPRequestHandler):
             self._run(self.studio.discography.active)
         elif url.path == "/api/more/links/active":
             self._run(self.studio.moresources.active_links)
+        elif url.path == "/api/more/split/plan":  # fork v131
+            self._run(lambda: self.studio.moresources.split_plan(query.get("id")))
         elif url.path == "/api/pagelist/latest":
             self._run(self.studio.pagelist.latest)
         elif url.path == "/api/pagelist/status":
@@ -607,6 +609,9 @@ class Handler(SimpleHTTPRequestHandler):
             "/api/spotify/settings": lambda b: self.studio.spotify.save_settings(b),
             "/api/spotify/search": lambda b: self.studio.moresources.spotify_search(b.get("query")),
             "/api/links/any": lambda b: self.studio.anylinks.paste(str(b.get("lines") or "")[:100000]),
+            "/api/more/split/plan": lambda b: self.studio.moresources.plan_split(
+                b.get("url"), str(b.get("tracklist") or "")[:20000], b.get("other") or "", b.get("method") or ""),
+            "/api/more/split/confirm": lambda b: self.studio.moresources.confirm_split(b.get("id"), b),
             "/api/more/links": lambda b: self.studio.moresources.add_links(b.get("lines"), b.get("mode") or ""),
             "/api/soulseek/settings": lambda b: self.studio.soulseek.save_settings(b),
             "/api/soulseek/start": lambda b: self.studio.soulseek.start(),

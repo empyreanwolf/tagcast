@@ -5,6 +5,7 @@ from pathlib import Path
 from unittest import mock
 
 from test_discography import LocalStudio
+from tagcast.youtube import YouTube
 from tagcast.moresources import MoreError, MoreSources, chapters_from_description, site_of, split_title
 
 FIXTURE_MP3 = Path(__file__).parent / "fixtures" / "galaxy-silence.mp3"
@@ -393,3 +394,76 @@ class V129UntitledSetTests(unittest.TestCase):
         q = [i["payload"] for i in studio.download_manager.state["queue"] if i.get("source") == "more"]
         self.assertEqual([i["title"] for i in studio.download_manager.state["queue"] if i.get("source") == "more"],
                          ["First Fires", "Cirrus", "Jets"])
+
+
+class V131SmartSplitTests(unittest.TestCase):
+    URL = "https://www.youtube.com/watch?v=L0jdKopJe4E"
+    TRACKS = "Intro 1:00\nSong A 2:00\nSong B 2:00\nSong C 1:00"
+
+    def make(self, info, silence_text="", **kw):
+        studio = LocalStudio()
+        kw.setdefault("lookup", lambda *a: None)
+        studio.moresources = MoreSources(studio, fetch_audio=lambda *a: None, info=info, **kw)
+        studio.moresources.ensure_worker = lambda: None
+        studio.moresources._listen = lambda url, pid: (Path("/tmp/plan.m4a"), silence_text)
+        return studio
+
+    def plan(self, studio, **kw):
+        job = studio.moresources.plan_split(self.URL, self.TRACKS, **kw)
+        for _ in range(100):
+            view = studio.moresources.split_plan(job["id"])
+            if view["state"] != "running":
+                return view
+            time.sleep(0.02)
+        self.fail("plan never finished")
+
+    def info(self, **extra):
+        return lambda url: {"title": "Chali 2na - Fish Market", "uploader": "Chali 2na", "duration": 360, **extra}
+
+    def test_plan_snaps_cuts_to_quiet_gaps(self):
+        studio = self.make(self.info(), "silence_start: 59\nsilence_end: 61\nsilence_start: 179\nsilence_end: 181\n")
+        view = self.plan(studio)
+        self.assertEqual(view["state"], "ready", view)
+        self.assertEqual([(c["title"], c["start"], c["source"]) for c in view["cuts"]],
+                         [("Intro", 0.0, "anchor"), ("Song A", 60.0, "gap"), ("Song B", 180.0, "gap"), ("Song C", 300.0, "guess")])
+        self.assertEqual((view["album_artist"], view["album"]), ("Chali 2na", "Fish Market"))
+
+    def test_description_times_are_fixed_anchors(self):
+        studio = self.make(self.info(description="Intro 0:00\nSong B 3:10"), "")
+        view = self.plan(studio)
+        self.assertEqual([(c["start"], c["source"]) for c in view["cuts"]][2], (190.0, "anchor"))
+
+    def test_other_video_gives_a_length_to_compare(self):
+        def info(url):
+            if url == "https://youtu.be/old":
+                return {"title": "x", "duration": 100, "chapters": [{"title": "Song A", "start_time": 0, "end_time": 100},
+                                                                       {"title": "Song B", "start_time": 100, "end_time": 200}]}
+            return {"title": "Chali 2na - Fish Market", "uploader": "Chali 2na", "duration": 360}
+        view = self.plan(self.make(info), other="https://youtu.be/old")
+        self.assertEqual(view["cuts"][1]["hint"], 100.0)
+
+    def test_youtube_timing_method_uses_the_videos_own_times(self):
+        studio = self.make(self.info(description="Intro 0:00\nSong A 1:10\nSong B 3:00\nSong C 5:00"))
+        view = self.plan(studio, method="youtube")
+        self.assertEqual([c["start"] for c in view["cuts"]], [0.0, 70.0, 180.0, 300.0])
+
+    def test_confirm_queues_only_ticked_tracks_and_reuses_the_audio(self):
+        studio = self.make(self.info())
+        view = self.plan(studio)
+        cuts = [{"title": c["title"], "start": c["start"], "on": c["title"] != "Song B"} for c in view["cuts"]]
+        studio.moresources.confirm_split(view["id"], {"cuts": cuts, "album": "Fish Market", "album_artist": "Chali 2na", "year": "2007"})
+        item = [i for i in studio.download_manager.state["queue"] if i.get("source") == "more"][0]
+        p = item["payload"]
+        self.assertEqual([c["title"] for c in p["chapters"]], ["Intro", "Song A", "Song C"])
+        self.assertEqual(p["chapters"][1]["end_time"], 180.0)   # a skipped track is not folded into the song before it
+        self.assertEqual(p["chapters"][2]["end_time"], 360.0)
+        self.assertEqual((p["year"], p["local_audio"].endswith("plan.m4a")), ("2007", True))
+
+    def test_setting_chooses_the_split_timing(self):
+        studio = self.make(self.info())
+        studio.youtube = YouTube(studio, search=lambda q, playlists=False: [], fetch_audio=lambda *a: None)
+        self.assertEqual(studio.youtube.settings_view()["split_timing"], "tracklist")
+        studio.youtube.save_settings({"split_timing": "youtube"})
+        self.assertEqual(studio.youtube.settings_view()["split_timing"], "youtube")
+        with self.assertRaises(Exception):
+            studio.youtube.save_settings({"split_timing": "nope"})

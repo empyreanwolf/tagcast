@@ -12326,3 +12326,55 @@ test("fork v130: Galaxy artist albums show a status, only missing ones start tic
   await settle();
   assert.deepEqual(asked, ["Part", "None"]);   // in list order; the album you already have is never asked for
 });
+
+test("fork v131: Split a long video shows the planned cuts, lets you untick one, and queues the rest", async () => {
+  const p = livePage(); await settle();
+  p.run(`vsplitView.plan = {id: "p1", state: "ready", album: "Fish Market", album_artist: "Chali 2na", duration: 360, gaps: 2, crosscheck: true, cuts: [
+    {title: "Intro", start: 0, source: "anchor", on: true, length: 60, hint: null},
+    {title: "Song A", start: 60, source: "gap", on: true, length: 120, hint: 100},
+    {title: "Song B", start: 180, source: "guess", on: true, length: 120, hint: null}]}`);
+  const html = p.run("videoSplitHtml()");
+  assert.match(html, /found a quiet gap/);
+  assert.match(html, /guessed/);
+  assert.match(html, /value="1:00"/);
+  assert.match(html, /Split into 3 tracks/);
+  await p.change({matches: s => s === "[data-vsplit-on]", dataset: {vsplitOn: "2"}, checked: false});
+  assert.match(p.run("videoSplitHtml()"), /Split into 2 tracks/);
+  await p.change({matches: s => s === "[data-vsplit-start]", dataset: {vsplitStart: "1"}, value: "1:05"});
+  const sent = [];
+  p.setFetch((url, options) => {
+    sent.push({url, body: options?.body ? JSON.parse(options.body) : null});
+    return {ok: true, json: async () => ({queued: 1, held: 0, tracks: 2})};
+  });
+  await p.click({"#downloads-page": {}, "[data-vsplit-go]": {}});
+  await settle();
+  const call = sent.find(s => s.url === "/api/more/split/confirm");
+  assert.deepEqual(call.body.cuts.map(c => [c.title, c.start, c.on]), [["Intro", 0, true], ["Song A", 65, true], ["Song B", 180, false]]);
+  assert.equal(call.body.id, "p1");
+  assert.equal(call.body.album, "Fish Market");
+});
+
+test("fork v131: Find the cuts sends the link, tracklist, other video and method", async () => {
+  const p = livePage(); await settle();
+  p.run(`vsplitView.url = "https://youtu.be/new"; vsplitView.tracklist = "Intro 1:00\\nSong A 2:00"; vsplitView.other = "https://youtu.be/old"; vsplitView.method = "youtube"`);
+  const sent = [];
+  p.setFetch((url, options) => {
+    sent.push({url, body: options?.body ? JSON.parse(options.body) : null});
+    return {ok: true, json: async () => ({id: "p9", state: "running"})};
+  });
+  await p.click({"#downloads-page": {}, "[data-vsplit-find]": {}});
+  assert.deepEqual(sent.find(s => s.url === "/api/more/split/plan").body, {url: "https://youtu.be/new", tracklist: "Intro 1:00\nSong A 2:00", other: "https://youtu.be/old", method: "youtube"});
+  assert.equal(p.run("vsplitView.id"), "p9");
+});
+
+test("fork v131: the YouTube settings choose tracklist or YouTube timing for splitting", async () => {
+  const p = livePage(); await settle();
+  p.run(`youtubeView.status = {enabled: true, installed: true, version: "1", browsers: [], spotsaver: true, split_timing: "tracklist"}`);
+  const html = p.run("youtubeSettingsHtml()");
+  assert.match(html, /data-split-timing="tracklist" checked/);
+  assert.match(html, /data-split-timing="youtube"(?! checked)/);
+  const sent = [];
+  p.setFetch((url, options) => { sent.push({url, body: JSON.parse(options.body)}); return {ok: true, json: async () => ({enabled: true, installed: true, browsers: [], split_timing: "youtube"})}; });
+  await p.change({matches: s => s === "[data-split-timing]", dataset: {splitTiming: "youtube"}, checked: true, value: "youtube"});
+  assert.deepEqual(sent.at(-1), {url: "/api/youtube/settings", body: {split_timing: "youtube"}});
+});

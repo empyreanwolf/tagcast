@@ -643,15 +643,20 @@ class YouTube(YtdlpWorker):
                 "cookies_file": str(self.state.get("cookies_file") or ""),
                 "cookies_ok": bool(self._cookie_opts()), "browsers": list(COOKIE_BROWSERS),
                 "spotsaver": bool(self.state.get("spotsaver", True)),
+                "split_timing": "youtube" if self.state.get("split_timing") == "youtube" else "tracklist",  # fork v131
                 "updating": self.updating, "update_note": self.update_note}
 
     def save_settings(self, body):
-        if not isinstance(body, dict) or not any(k in body for k in ("enabled", "cookies_browser", "cookies_file", "spotsaver")):
+        if not isinstance(body, dict) or not any(k in body for k in ("enabled", "cookies_browser", "cookies_file", "spotsaver", "split_timing")):
             raise YouTubeError("Choose whether to use YouTube.")
         if "enabled" in body:
             self.state["enabled"] = body["enabled"] is True
         if "spotsaver" in body:
             self.state["spotsaver"] = body["spotsaver"] is True
+        if "split_timing" in body:  # fork v131: how "Split a video" cuts by default
+            if body["split_timing"] not in ("tracklist", "youtube"):
+                raise YouTubeError("Choose tracklist timing or YouTube timing.")
+            self.state["split_timing"] = body["split_timing"]
         if "cookies_browser" in body:
             browser = str(body["cookies_browser"] or "").strip().lower()
             if browser and browser not in COOKIE_BROWSERS:

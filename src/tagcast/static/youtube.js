@@ -58,6 +58,9 @@ function youtubeSettingsHtml() {
   const browsers = st.browsers || [];
   return `<label class="checkline"><input type="checkbox" data-youtube-enabled ${st.enabled ? "checked" : ""}> Try YouTube first for every download (then Galaxy, Bandcamp, Soulseek)</label>
     <label class="checkline"><input type="checkbox" data-youtube-spotsaver ${st.spotsaver !== false ? "checked" : ""}> If yt-dlp fails or hangs, try SpotSaver (spotsaver.net) before the other sources</label>
+    <fieldset class="checkline"><legend>Splitting a long video into tracks uses</legend>
+      <label><input type="radio" name="split-timing" data-split-timing="tracklist" ${st.split_timing !== "youtube" ? "checked" : ""} value="tracklist"> The album's tracklist, cut at quiet gaps (checked by you first)</label>
+      <label><input type="radio" name="split-timing" data-split-timing="youtube" ${st.split_timing === "youtube" ? "checked" : ""} value="youtube"> The times YouTube shows (player chapters or the description)</label></fieldset>
     <p class="muted">${st.installed ? `yt-dlp ${escapeHtml(st.version)} is installed.` : "yt-dlp is not installed yet. Restart Tagcast once, or run <code>pip install yt-dlp</code>."}
       <button type="button" class="button small" data-youtube="update" ${st.updating || !st.installed ? "disabled" : ""}>${st.updating ? "Updating yt-dlp…" : "Update yt-dlp"}</button>
       ${st.update_note ? `<span role="status">${escapeHtml(st.update_note)}</span>` : ""}</p>
@@ -100,6 +103,14 @@ document.addEventListener("change", async event => {
   if (!cookie) return;
   const body = cookie.dataset.youtubeCookies === "browser" ? {cookies_browser: cookie.value} : {cookies_file: cookie.value.trim()};
   try { youtubeView.status = await api("/api/youtube/settings", body); }
+  catch (error) { setActionStatus("#downloads-status", error.message || String(error)); }
+  renderDownloads();
+});
+
+document.addEventListener("change", async event => {  // fork v131: how "Split a long video" cuts by default
+  const radio = event.target.matches?.("[data-split-timing]") ? event.target : null;
+  if (!radio) return;
+  try { youtubeView.status = await api("/api/youtube/settings", {split_timing: radio.value}); }
   catch (error) { setActionStatus("#downloads-status", error.message || String(error)); }
   renderDownloads();
 });

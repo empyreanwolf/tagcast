@@ -20,6 +20,7 @@ function moreHtml() {
     ${v.error ? `<p class="dl-have">${escapeHtml(v.error)}</p>` : ""}
     ${v.results ? (v.results.length ? `<div class="dl-actions"><button type="button" class="button" data-more="get-all" ${v.busy ? "disabled" : ""}>⬇ Download all new (${v.results.filter((r, i) => r.status !== "have" && !v.queued.has(i)).length})</button></div><ul class="dl-list">${rows}</ul>` : `<p class="muted">Nothing found.</p>`) : ""}
     ${moreLinksHtml()}
+    ${videoSplitHtml()}
     ${spotifyHtml()}
     <p class="muted">Downloading copyrighted music can break the sites' terms and the law where you live.</p>`;
 }

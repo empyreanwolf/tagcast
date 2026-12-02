@@ -30,6 +30,7 @@ from urllib.parse import parse_qs, urlparse
 import requests
 
 from . import artist_match as match
+from . import video_split
 from .galaxy import AUDIO_EXTS, JobFailed, StopRequested, build_path, fold, plain_title, sim, write_tags
 from .library import LibraryError
 from .youtube import AgeRestricted, DownloadBlocked, FetchTimeout, YtdlpWorker, ffmpeg_path, js_opts, plain_error
@@ -204,6 +205,7 @@ class MoreSources(YtdlpWorker):
         self._info = info or self._yt_full_info  # fork v105: a single video's full info (chapters, description)
         self._lookup = lookup or self._album_lookup  # fork v109: real track names for a split (MusicBrainz/Deezer)
         self.on_failed = None  # fork v96: set by Discography: a Spotify song yt-dlp cannot serve tries other sources
+        self.split_plans = {}  # fork v131: smart-split plans waiting for the user's check
         self.link_jobs = {}  # fork v107: pasted/picked links are read in the background, not on the request thread
         self._link_lock = threading.Lock()
         super().__init__(studio, None)
@@ -256,10 +258,10 @@ class MoreSources(YtdlpWorker):
                         "duration": full.get("duration") or e.get("duration")})
         return out
 
-    def _chapters(self, url):
+    def _chapters(self, url, info=None):
         """YouTube's own chapters for this video, else a tracklist parsed from its description.
         Returns (chapters, guessed artist, guessed album) - chapters is [] when neither is there."""
-        info = self._info(url)
+        info = info or self._info(url)
         raw = info.get("chapters") or []
         if len(raw) >= 2:
             chapters = [{"title": match.clean(c.get("title") or f"Track {i + 1}"),
@@ -298,7 +300,7 @@ class MoreSources(YtdlpWorker):
             cleaned.append({"title": title, "start_time": float(start), "end_time": (c or {}).get("end_time")})
         payload = {"id": url, "source": "more", "site": "YouTube", "url": url, "chapters": cleaned,
                    "album_artist": album_artist, "album": album}
-        for key in ("year", "genre", "cover_url", "source"):  # v109: from MusicBrainz / Deezer, when they matched
+        for key in ("year", "genre", "cover_url", "source", "local_audio"):  # v109: from MusicBrainz / Deezer, when they matched
             if (extra or {}).get(key):
                 payload["names_from" if key == "source" else key] = str(extra[key])[:500]
         item = {"kind": "album", "title": album, "artist": album_artist, "album": album,
@@ -306,6 +308,129 @@ class MoreSources(YtdlpWorker):
         result = self.manager.submit([item], "more")
         self.ensure_worker()
         return result
+
+    # -- smart split: cut a long video by a real tracklist (v131) ---------------------------
+
+    def plan_split(self, url, tracklist, other="", method=""):
+        """Start reading a long video and planning where each track of ``tracklist`` begins. Returns a job
+        right away; ``split_plan(id)`` reports it. ``method``: "tracklist" (track lengths scaled to the video,
+        snapped to quiet gaps) or "youtube" (only the video's own times); empty uses the setting."""
+        tracks = video_split.parse_tracklist(tracklist)
+        if len(tracks) < 2:
+            raise MoreError("Paste the tracklist: one track per line, with its length if you have it (1:38).")
+        if len(tracks) > 100:
+            raise MoreError("That looks like more than 100 tracks - too many to split at once.")
+        video = youtube_parts(str(url or ""))[0]
+        if not video:
+            raise MoreError("Paste a YouTube video link.")
+        if method not in ("tracklist", "youtube"):
+            state = getattr(getattr(self.studio, "youtube", None), "state", None) or {}
+            method = "youtube" if state.get("split_timing") == "youtube" else "tracklist"
+        plan = {"id": secrets.token_hex(6), "state": "running", "note": "Reading the video...", "method": method,
+                "url": f"https://www.youtube.com/watch?v={video}", "created": time.time()}
+        with self._link_lock:
+            old = [k for k, v in self.split_plans.items() if time.time() - v["created"] > 3600]
+            for k in old:
+                self._drop_plan(self.split_plans.pop(k))
+            self.split_plans[plan["id"]] = plan
+        threading.Thread(target=self._run_plan, args=(plan, tracks, str(other or "").strip()), daemon=True,
+                         name="more-split-plan").start()
+        return {"id": plan["id"], "state": "running"}
+
+    @staticmethod
+    def _drop_plan(plan):
+        try:
+            if plan.get("audio") and not plan.get("used"):
+                Path(plan["audio"]).unlink(missing_ok=True)
+        except OSError:
+            pass
+
+    def _listen(self, url, pid):
+        """Download the audio once and list its quiet gaps (ffmpeg silencedetect). Returns (file, ffmpeg text)."""
+        ffmpeg = ffmpeg_path()
+        if not ffmpeg:
+            raise MoreError("ffmpeg is needed to find the quiet gaps between tracks.")
+        folder = self._part_path(f"plan-{pid}").parent / f"plan-{pid}"
+        got = self._fetch_watched(url, folder, lambda d: None)
+        file = Path(got[0] if isinstance(got, tuple) else got)
+        kept = self._part_path(f"plan-{pid}").with_suffix(file.suffix)
+        kept.parent.mkdir(parents=True, exist_ok=True)
+        file.replace(kept)
+        try:
+            folder.rmdir()
+        except OSError:
+            pass
+        result = subprocess.run([ffmpeg, "-nostats", "-i", str(kept), "-af", "silencedetect=noise=-35dB:d=0.6",
+                                 "-f", "null", "-"], capture_output=True, text=True, timeout=900)
+        return kept, result.stderr
+
+    def _run_plan(self, plan, tracks, other):
+        try:
+            info = self._info(plan["url"]) or {}
+            chapters, artist, album = self._chapters(plan["url"], info)
+            duration = float(info.get("duration") or 0)
+            if duration <= 0:
+                raise MoreError("Couldn't read how long this video is.")
+            anchors = video_split.anchors_from_chapters(tracks, chapters) if len(chapters) >= 2 else {}
+            hints = {}
+            if other:
+                try:
+                    hints = video_split.cross_hints(tracks, self._chapters(other)[0])
+                except (MoreError, LibraryError):
+                    hints = {}
+            if plan["method"] == "youtube" and len(anchors) < 2:
+                raise MoreError("This video has no track times in the player or the description. Use tracklist timing instead.")
+            lengths = [t["length"] or hints.get(i) for i, t in enumerate(tracks)]
+            silences, audio = [], None
+            if plan["method"] == "tracklist":
+                plan["note"] = "Listening for the quiet gaps between tracks..."
+                audio, text = self._listen(plan["url"], plan["id"])
+                plan["audio"] = str(audio)
+                silences = video_split.parse_silences(text)
+            cuts = video_split.plan_cuts(duration, lengths, anchors, silences)
+            plan.update(state="ready", note="", duration=duration, album=album, album_artist=artist or tracks[0]["artist"],
+                        title=info.get("title") or "", gaps=len(silences), crosscheck=bool(hints),
+                        cuts=[{"title": t["title"], "artist": t["artist"], "start": round(c["start"], 1), "source": c["source"],
+                               "length": lengths[i], "hint": hints.get(i), "on": True}
+                              for i, (t, c) in enumerate(zip(tracks, cuts))])
+        except (MoreError, LibraryError) as error:
+            plan.update(state="failed", note=str(error))
+        except Exception as error:  # noqa: BLE001 - shown to the user, never lost in the thread
+            log.exception("Smart split plan failed")
+            plan.update(state="failed", note=plain_error(str(error)) or "Something went wrong reading this video.")
+
+    def split_plan(self, pid):
+        plan = self.split_plans.get(str(pid or ""))
+        if not plan:
+            raise MoreError("That plan has expired. Start the split again.")
+        return {k: v for k, v in plan.items() if k not in ("audio", "created", "used")}
+
+    def confirm_split(self, pid, body):
+        """Queue the checked tracks. ``body``: cuts [{title, start, on}], album, album_artist, year."""
+        plan = self.split_plans.get(str(pid or ""))
+        if not plan or plan.get("state") != "ready":
+            raise MoreError("That plan is not ready or has expired. Start the split again.")
+        rows = (body or {}).get("cuts")
+        if not isinstance(rows, list) or len(rows) < 2:
+            raise MoreError("No tracks to split.")
+        starts = []
+        for r in rows:
+            start = (r or {}).get("start")
+            if not isinstance(start, (int, float)) or not 0 <= start < plan["duration"] or (starts and start <= starts[-1]):
+                raise MoreError("Cut times must go up, inside the video.")
+            starts.append(float(start))
+        ends = starts[1:] + [plan["duration"]]
+        chapters = [{"title": r.get("title"), "start_time": s, "end_time": e}
+                    for r, s, e in zip(rows, starts, ends) if r.get("on", True)]
+        if len(chapters) < 2:
+            raise MoreError("Tick at least two tracks to split.")
+        extra = {"year": str(body.get("year") or "")[:4]}
+        if plan.get("audio"):
+            extra["local_audio"] = plan["audio"]
+        result = self.add_split(plan["url"], chapters, body.get("album_artist") or plan["album_artist"],
+                                body.get("album") or plan["album"], link=plan["url"], extra=extra)
+        plan["used"] = True
+        return {**result, "tracks": len(chapters)}
 
     @staticmethod
     def _split_cover(url):
@@ -353,8 +478,15 @@ class MoreSources(YtdlpWorker):
                 self._progress(jid, done, total)
 
         folder = self._part_path(jid).parent / f"split-{jid}"
-        got = self._fetch_watched(p["url"], folder, hook)
-        file, info = got if isinstance(got, tuple) else (got, {})
+        if p.get("local_audio") and Path(p["local_audio"]).exists():  # fork v131: the smart split already downloaded it
+            file = p["local_audio"]
+            try:
+                info = self._info(p["url"]) or {}
+            except MoreError:
+                info = {}
+        else:
+            got = self._fetch_watched(p["url"], folder, hook)
+            file, info = got if isinstance(got, tuple) else (got, {})
         whole = self._part_path(jid)
         whole.parent.mkdir(parents=True, exist_ok=True)
         Path(file).replace(whole)
