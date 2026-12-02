@@ -480,6 +480,7 @@ class MoreSources(YtdlpWorker):
         folder = self._part_path(jid).parent / f"split-{jid}"
         if p.get("local_audio") and Path(p["local_audio"]).exists():  # fork v131: the smart split already downloaded it
             file = p["local_audio"]
+            folder.mkdir(parents=True, exist_ok=True)  # the download step normally makes it; ffmpeg writes the cuts here
             try:
                 info = self._info(p["url"]) or {}
             except MoreError:

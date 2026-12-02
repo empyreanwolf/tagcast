@@ -351,6 +351,29 @@ class V105SplitAlbumVideoTests(unittest.TestCase):
             self.assertTrue(Path(h["path"]).exists())
             self.assertEqual(Path(h["path"]).read_bytes()[:3], Path(h["path"]).read_bytes()[:3])  # sanity: file is readable
 
+    def test_process_split_with_reused_audio_makes_its_own_cut_folder(self):
+        """v131: the smart split hands over the audio it already downloaded - no download step creates the folder."""
+        import shutil, tempfile
+        studio = self.make()
+        more = studio.moresources
+        keep = Path(tempfile.mkdtemp()) / "plan.mp3"
+        shutil.copy(FIXTURE_MP3, keep)
+        chapters = [{"title": "One", "start_time": 0, "end_time": 1}, {"title": "Two", "start_time": 1, "end_time": None}]
+        more.add_split("https://www.youtube.com/watch?v=ddddddddddd", chapters, "Jay", "Reused",
+                       extra={"local_audio": str(keep)})
+        job = self.queued(studio)[0]
+        more._fetch_watched = lambda *a: self.fail("must not download again")
+        more._info = lambda url: {}
+
+        def strict_cut(src, dst, start, end):
+            if not Path(dst).parent.is_dir():
+                raise AssertionError("cut folder was never created")
+            Path(dst).write_bytes(Path(src).read_bytes())
+
+        more._ffmpeg_cut = strict_cut
+        more.process(job)
+        self.assertEqual(studio.download_manager.item(job["id"])["state"], "done")
+
 
 class V129UntitledSetTests(unittest.TestCase):
     """SoundCloud sets come back from yt-dlp's quick read with links but no titles."""
