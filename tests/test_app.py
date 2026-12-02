@@ -201,6 +201,8 @@ class StartTests(unittest.TestCase):
         studio.album_merge.selection.return_value = {"selection": "token", "albums": []}
         studio.album_merge.review.return_value = {"review": "token"}
         studio.album_merge.save.return_value = {"job": "check"}
+        studio.album_similar.scan.return_value = {"pairs": []}
+        studio.album_similar.dismiss.return_value = {"ok": True}
         studio.album_guide.view.return_value = {"enabled": True, "state": "empty"}
         studio.album_guide.notes_for_album.return_value = {"entries": []}
         studio.album_guide.analyse.return_value = {"enabled": True, "state": "ready"}
@@ -245,6 +247,8 @@ class StartTests(unittest.TestCase):
                                  ("/api/albums/merge/selection", studio.album_merge.selection),
                                  ("/api/albums/merge/review", studio.album_merge.review),
                                  ("/api/albums/merge/save", studio.album_merge.save),
+                                 ("/api/albums/similar/scan", studio.album_similar.scan),
+                                 ("/api/albums/similar/dismiss", studio.album_similar.dismiss),
                                  ("/api/album-rating", studio.collections.rate_album),
                                  ("/api/artist-rating", studio.collections.rate_artist),
                                  ("/api/album-favourite", studio.collections.favourite_album),

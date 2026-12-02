@@ -27,7 +27,8 @@ function taskLabel(path, body) {
     "/api/artist-favourite": () => "Save favourite",
     "/api/playlist": () => "Save playlist",
     "/api/playlist/artwork": () => "Change playlist cover",
-    "/api/lyrics/save": () => "Save lyrics"};
+    "/api/lyrics/save": () => "Save lyrics",
+    "/api/albums/merge/save": () => "Merge albums"};
   return (labels[path] || (() => path.replace("/api/", "")))().trim();
 }
 

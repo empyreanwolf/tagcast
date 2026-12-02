@@ -18,7 +18,7 @@ function albumMergeCurrent(request) {
 function updateAlbumMergeControls() {
   const chosen = albumShelf().filter(isSelected);
   $("#merge-selection").hidden = !live();
-  $("#merge-selection").disabled = saving || checking > 0 || chosen.length < 2 || albumMergeDraft.busy;
+  $("#merge-selection").disabled = saving || chosen.length < 2 || albumMergeDraft.busy;  // fork v130: a merge still being checked no longer blocks the next one
 }
 
 function albumMergeStatus(message, working = false) {
@@ -31,7 +31,7 @@ function albumMergeError(error) {
 }
 
 async function openAlbumMerge() {
-  if (!live() || saving || checking || albumMergeDraft.busy) return;
+  if (!live() || saving || albumMergeDraft.busy) return;
   const groups = albumShelf().filter(a => itemIds(a).some(id => state.selected.has(id)));
   if (groups.length < 2 || groups.length > 20) { toast("Select 2–20 albums for one merge."); return; }
   if (groups.some(a => !isSelected(a) || itemIds(a).length !== 1)) {
@@ -72,7 +72,7 @@ function renderAlbumMergeSelection(target = "") {
 
 async function reviewAlbumMerge() {
   const view = albumMergeDraft, request = view.request, target = $("#album-merge-target").value;
-  if (!view.selection || !target || saving || checking || !albumMergeCurrent(request)) return;
+  if (!view.selection || !target || saving || !albumMergeCurrent(request)) return;
   $("#album-merge-review").disabled = true;
   albumMergeStatus("Preparing the merge review…", true);
   try {
@@ -103,41 +103,45 @@ function renderAlbumMergeReview() {
 async function saveAlbumMerge() {
   const view = albumMergeDraft, request = view.request, review = view.review;
   const keepNumbers = $("#album-merge-keep-numbers")?.checked === true;
-  if (!review || saving || checking || view.busy || !albumMergeCurrent(request)
+  if (!review || saving || view.busy || !albumMergeCurrent(request)
     || review.overlapping_numbers.length && !keepNumbers) return;
   const entry = {albumMerge: true, created: new Date().toISOString(), source: "ibroadcast",
     status: "sent", error: "", selection: review.albums.map(a => ({id: a.id, name: a.name, artist: a.artist})),
     changes: review.tracks.map(t => ({kind: "track", id: t.id, label: t.title, status: "sent",
       fields: {album: {before: `${t.source_name} · ${t.source_artist}`, after: `${review.target.name} · ${review.target.artist}`}}}))};
   // A request or a lost reply consumes this review; never expose a retry button.
-  view.review = null; view.busy = true; saving = true;
+  view.review = null;
   state.history.unshift(entry); rememberHistory(); updateChrome();
-  $("#album-merge-content").innerHTML = '<p>The reviewed merge is being sent once. Closing this window does not cancel an accepted request.</p>';
-  albumMergeStatus("Moving the reviewed tracks…", true);
+  // fork v130: the merge runs in the background. The dialog closes at once, the albums leave the
+  // selection, and the next merge can be started while this one is saved and checked.
+  const ids = review.albums.map(a => String(a.id));
+  for (const id of ids) state.selected.delete(id);
+  $("#album-merge").close();
+  render();
+  runAlbumMerge(entry, review, keepNumbers, view.session, ids);
+}
+
+async function runAlbumMerge(entry, review, keepNumbers, session, ids) {
+  const same = () => live() && state.connection.playback_session === session;
+  toast(`Merging ${review.albums.length} albums into “${review.target.name}” in the background…`);
   try {
-    const result = await api("/api/albums/merge/save", {approved: true, session: view.session,
+    const result = await api("/api/albums/merge/save", {approved: true, session,
       review: review.review, keep_overlapping_numbers: keepNumbers});
-    if (!albumMergeCurrent(request)) return;
-    albumMergeStatus("Checking the result in iBroadcast…", true);
-    const job = await followJob(result.job, entry, null, () => albumMergeCurrent(request));
-    if (!job || request !== view.request || view.session !== state.connection.playback_session) return;
-    // The existing read-back refreshes the shared summaries; keep this dialog bound to them.
-    view.details = state.details;
+    if (!same()) return;
+    const job = await followJob(result.job, entry, null, same);
+    if (!job || !same()) return;
     if (entry.status !== "saved") throw Error("The merge was not fully confirmed. Reload the library and check iBroadcast before doing anything else. This request will not be retried.");
-    for (const album of review.albums) state.selected.delete(String(album.id));
     render();
-    albumMergeStatus("All tracks confirmed in the destination album.");
-    $("#album-merge-content").innerHTML = `<p><strong>${escapeHtml(review.target.name)}</strong> now contains all ${review.tracks.length} reviewed tracks. Their metadata and track numbers were checked.</p><div class="dialog-footer"><button type="button" class="button" data-close="album-merge">Done</button><button type="button" class="button primary" id="album-merge-open" data-target="${escapeHtml(result.target)}">Open merged album →</button></div>`;
-    $("#album-merge-open").focus();
+    toast(`“${review.target.name}” now has all ${review.tracks.length} tracks. They were checked in iBroadcast.`);
   } catch (error) {
     entry.status = error.status === 409 ? "blocked" : "unverified"; entry.error = error.message;
     for (const row of entry.changes) if (row.status === "sent") row.status = entry.status;
     rememberHistory();
-    if (request === view.request && view.session === state.connection.playback_session) {
-      albumMergeError(Error(`${error.message} No automatic retry was made. Reload the library before starting a new review.`));
+    if (same()) {
+      for (const id of ids) state.selected.add(id);
+      render();
+      toast(`Merge into “${review.target.name}” failed: ${error.message} No automatic retry was made. Reload the library before starting a new review.`);
     }
-  } finally {
-    view.busy = false; saving = false; updateChrome(); updateAlbumMergeControls();
   }
 }
 

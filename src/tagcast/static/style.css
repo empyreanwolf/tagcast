@@ -1427,3 +1427,5 @@ ul.dl-failed>li{border:1px solid #d9a39c;border-radius:8px;padding:10px 12px;mar
 .empty-trash-list article{padding:10px 12px;overflow-wrap:anywhere;border-bottom:1px solid var(--line)}
 .empty-trash-list article:last-child{border-bottom:0}
 .empty-trash-pager{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:12px 0;font-size:12px;flex-wrap:wrap}
+
+.similar-pair{border-top:1px solid var(--line);padding:12px 0}.similar-album{margin:4px 0}.similar-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}

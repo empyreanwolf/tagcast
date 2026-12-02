@@ -656,6 +656,8 @@ class Handler(SimpleHTTPRequestHandler):
             "/api/albums/merge/selection": self.studio.album_merge.selection,
             "/api/albums/merge/review": self.studio.album_merge.review,
             "/api/albums/merge/save": self.studio.album_merge.save,
+            "/api/albums/similar/scan": self.studio.album_similar.scan,    # fork v130
+            "/api/albums/similar/dismiss": self.studio.album_similar.dismiss,
             "/api/duplicate-cleanup/preview": lambda b: self.studio.duplicate_cleanup.prepare(),
             "/api/duplicate-cleanup/start": lambda b: self.studio.duplicate_cleanup.start(b.get("id"), b.get("excluded"), b.get("approved")),
             "/api/duplicate-cleanup/stop": lambda b: self.studio.duplicate_cleanup.cancel(b.get("id")),
@@ -868,7 +870,7 @@ def record_task(task):
 QUEUED_PATHS = {"/api/save", "/api/artwork", "/api/artwork/undo", "/api/trash", "/api/trash/albums",
                 "/api/tags/save", "/api/favourite", "/api/album-rating", "/api/artist-rating",
                 "/api/album-favourite", "/api/artist-favourite", "/api/playlist", "/api/playlist/artwork",
-                "/api/lyrics/save"}
+                "/api/lyrics/save", "/api/albums/merge/save"}
 
 # Successful requests that happen on their own (lookups while browsing, queue sync) are not
 # worth a line each; their failures still are.

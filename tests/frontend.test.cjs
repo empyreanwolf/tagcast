@@ -10139,8 +10139,8 @@ test("album merge requires an explicit destination and separate review without w
 test("album merges block multi-disc and busy selections without any request",async()=>{
   const p=livePage();await settle();mergeFrontendFixture(p);let calls=0;
   p.setFetch(()=>{calls++;throw Error('Unexpected request');});
-  p.run('saving=true');await p.run('openAlbumMerge()');p.run('saving=false;checking=1');
-  await p.run('openAlbumMerge()');p.run('checking=0;state.albums[1].disc=2');
+  p.run('saving=true');await p.run('openAlbumMerge()');p.run('saving=false');
+  p.run('state.albums[1].disc=2');
   await p.run('openAlbumMerge()');assert.match(p.nodes.get('#toast').textContent,/same disc/);
   assert.equal(calls,0);
 });
@@ -10162,8 +10162,9 @@ test("lost album merge replies keep selection and cannot be retried",async()=>{
   });
   await p.run('openAlbumMerge()');p.nodes.get('#album-merge-target').value='11';await p.run('reviewAlbumMerge()');
   await p.run('saveAlbumMerge()');await p.run('saveAlbumMerge()');
-  assert.equal(saves,1);assert.deepEqual(p.json('[...state.selected]'),['11','22']);
-  assert.match(p.nodes.get('#album-merge-content').innerHTML,/No automatic retry/);
+  await settle();
+  assert.equal(saves,1);assert.deepEqual(p.json('[...state.selected].sort()'),['11','22']);
+  assert.match(p.nodes.get('#toast').textContent,/No automatic retry/);
   assert.equal(p.run('state.history[0].status'),'unverified');
   p.run('showHistory()');assert.doesNotMatch(p.nodes.get('#history-content').innerHTML,/data-review-rest/);
 });
@@ -10178,10 +10179,37 @@ test("confirmed album merge clears only its selection and preserves the same aud
   await p.run('openAlbumMerge()');p.nodes.get('#album-merge-target').value='11';await p.run('reviewAlbumMerge()');
   p.run('state.selected.add("33")');
   const saving=p.run('saveAlbumMerge()');await settle();p.flushTimers(2000);await settle();await saving;
+  await settle();
   assert.deepEqual(p.json('[...state.selected]'),['33']);
-  assert.match(p.nodes.get('#album-merge-status').textContent,/All tracks confirmed/);
+  assert.match(p.nodes.get('#toast').textContent,/now has all 2 tracks/);
   assert.equal(p.nodes.get('#audio'),audio);assert.deepEqual(p.json('player.queue'),queue);
   assert.equal(p.run('state.history[0].status'),'saved');
+});
+
+test("album merge save closes the dialog at once and finishes in the background",async()=>{
+  const p=livePage();await settle();const fixture=mergeFrontendFixture(p);let release;
+  const results=fixture.review.tracks.map(t=>({kind:'track',id:t.id,label:t.title,fields:['album'],status:'saved'}));
+  const merged=p.json('state.albums.filter(a=>a.id!=="22")');merged[0].track_count=2;
+  p.setFetch(url=>{
+    if(url.endsWith('/save'))return new Promise(done=>{release=()=>done({ok:true,json:async()=>({job:'merge',target:'11',results})});});
+    return {ok:true,json:async()=>url.endsWith('/selection')?fixture.selection:url.endsWith('/review')?fixture.review:{state:'done',albums:merged,results}};
+  });
+  await p.run('openAlbumMerge()');p.nodes.get('#album-merge-target').value='11';await p.run('reviewAlbumMerge()');
+  p.run('saveAlbumMerge()');await settle();
+  assert.equal(p.nodes.get('#album-merge').open,false);
+  assert.deepEqual(p.json('[...state.selected]'),[]);
+  assert.match(p.nodes.get('#toast').textContent,/in the background/);
+  release();await settle();p.flushTimers(2000);await settle();
+  assert.equal(p.run('state.history[0].status'),'saved');
+  assert.match(p.nodes.get('#toast').textContent,/now has all 2 tracks/);
+});
+
+test("a new album merge can start while the last one is still being checked",async()=>{
+  const p=livePage();await settle();const fixture=mergeFrontendFixture(p);
+  p.setFetch(url=>({ok:true,json:async()=>url.endsWith('/selection')?fixture.selection:fixture.review}));
+  p.run('checking=1');await p.run('openAlbumMerge()');
+  assert.equal(p.nodes.get('#album-merge').open,true);
+  assert.notEqual(p.run('albumMergeDraft.selection'),null);
 });
 
 test("overlapping album numbers require confirmation and do not renumber the review",async()=>{
@@ -12249,4 +12277,52 @@ test('fork v127: a Maybe-the-same album carries a pill naming your album', async
   const src = require('fs').readFileSync(require('path').join(__dirname, '../src/tagcast/static/discography.js'), 'utf8');
   assert.match(src, /Maybe the same as/);
   assert.match(src, /Same songs as/);
+});
+
+test("fork v130: similar albums list pairs, merge the smaller into the bigger, and remember Not the same", async () => {
+  const p = livePage(); await settle(); mergeFrontendFixture(p);
+  const pair = {key: "7~alpha~alphb", why: "Very similar names", artist: "Artist 7",
+    albums: [{id: "11", name: "Alpha", year: 2020, disc: 1, track_count: 3}, {id: "22", name: "Alphb", year: 2020, disc: 1, track_count: 9}]};
+  const posts = [];
+  p.setFetch((url, options) => { posts.push({url, body: JSON.parse(options.body)}); return {ok: true, json: async () => url.endsWith('/scan') ? {pairs: [pair, {...pair, key: "7~x~y"}], total: 2} : {ok: true}}; });
+  p.run('var mergeCalls = []; startAlbumMerge = (s, t) => mergeCalls.push([s, t])');
+  await p.click({'[data-album-similar-open]': {}});
+  assert.equal(p.nodes.get('#album-similar').open, true);
+  const html = p.nodes.get('#album-similar-content').innerHTML;
+  assert.match(html, /Merge into “Alphb”…/);   // the album with more songs keeps its name
+  assert.match(html, /keeps its name/);
+  await p.click({'[data-similar-merge]': {dataset: {similarMerge: '0'}}});
+  assert.deepEqual(p.json('mergeCalls'), [['11', '22']]);
+  assert.equal(p.json('albumSimilar.pairs.length'), 1);
+  await p.click({'[data-similar-no]': {dataset: {similarNo: '0'}}});
+  assert.equal(p.json('albumSimilar.pairs.length'), 0);
+  assert.deepEqual(posts.at(-1), {url: '/api/albums/similar/dismiss', body: {key: '7~x~y'}});
+  assert.match(p.nodes.get('#album-similar-content').innerHTML, /No similar albums found/);
+});
+
+test("fork v130: Galaxy artist albums show a status, only missing ones start ticked, one button queues the ticked ones", async () => {
+  const p = livePage(); await settle();
+  const t = (id, album, status) => ({source: "netease", id, title: "T" + id, artists: ["A"], album, status, track_no: 1});
+  const data = {mode: "artist", query: "A", albums: [{name: "Full", songs: 2, source: "netease", pic_id: ""}, {name: "Part", songs: 2, source: "netease", pic_id: ""}, {name: "None", songs: 2, source: "netease", pic_id: ""}],
+    tracks: [t("1", "Full", "have"), t("2", "Full", "have"), t("3", "Part", "have"), t("4", "Part", "new"), t("5", "None", "new"), t("6", "None", "new")]};
+  p.run(`galaxyView.data = ${JSON.stringify(data)}; galaxyView.cards = null; galaxyView.cardFilter = "all"; galaxyView.albumTicks = new Map(); downloadsView.tab = "galaxy"`);
+  assert.deepEqual(p.json('["Full", "Part", "None"].map(galaxyAlbumStatus)'), ["have", "partly", "missing"]);
+  assert.deepEqual(p.json('["Full", "Part", "None"].map(galaxyAlbumTicked)'), [false, false, true]);
+  let html = p.run("galaxyResultsHtml()");
+  assert.match(html, /Download selected albums \(1\)/);
+  assert.match(html, /data-galaxy-album-tick="None" checked/);
+  assert.doesNotMatch(html, /data-galaxy-album-tick="Full" checked/);
+  assert.doesNotMatch(html, /data-galaxy-album-tick="Part" checked/);
+  await p.change({matches: s => s === "[data-galaxy-album-tick]", dataset: {galaxyAlbumTick: "Part"}, checked: true});
+  assert.match(p.run("galaxyResultsHtml()"), /Download selected albums \(2\)/);
+  const asked = [];
+  p.setFetch((url, options) => {
+    const body = options?.body ? JSON.parse(options.body) : {};
+    if (url === "/api/galaxy/album") { asked.push(body.album); return {ok: true, json: async () => ({found: true, album_artist: "A", tracks: [t("9", body.album, "new")]})}; }
+    if (url === "/api/galaxy/add") return {ok: true, json: async () => ({queued: 1, held: 0, skipped: 0})};
+    return {ok: true, json: async () => ({queue: [], held: [], jobs: [], history: [], api: {used: 0, quota: 45, wait: 0}, running: true})};
+  });
+  await p.click({"#downloads-page": {}, "[data-galaxy-albums-selected]": {}});
+  await settle();
+  assert.deepEqual(asked, ["Part", "None"]);   // in list order; the album you already have is never asked for
 });

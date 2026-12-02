@@ -85,6 +85,21 @@ const galaxyMissing = tracks => galaxyWanted(tracks).filter(t => !t.queued && !t
 // Songs of one album are queued together, in track order, so they share one cover and one MusicBrainz lookup.
 const galaxyByAlbum = tracks => tracks.map((t, i) => [t, i]).sort((a, b) => String(a[0].album || "").localeCompare(String(b[0].album || ""), undefined, {sensitivity: "base"}) || (Number(a[0].track_no) || 0) - (Number(b[0].track_no) || 0) || a[1] - b[1]).map(x => x[0]);
 
+// Fork v130: each album on an artist page shows whether you have it. Albums with none of their songs
+// owned (Missing) start ticked, Partly owned and Have start unticked; the ticked ones are queued with one button.
+function galaxyAlbumStatus(name) {
+  const tracks = galaxyWanted((galaxyView.data?.tracks || []).filter(t => (t.album || "Unknown Album") === name));
+  const missing = galaxyMissing(tracks).length;
+  return !missing ? "have" : missing === tracks.length ? "missing" : "partly";
+}
+
+function galaxyAlbumTicked(name) {
+  const ticks = galaxyView.albumTicks || (galaxyView.albumTicks = new Map());
+  return name !== "Unknown Album" && (ticks.has(name) ? ticks.get(name) : galaxyAlbumStatus(name) === "missing");
+}
+
+const galaxyAlbumLabels = {have: "Have", partly: "Partly", missing: "Missing"};
+
 function galaxyFiltered() {
   const view = galaxyView, data = view.data;
   let tracks = data.tracks;
@@ -119,11 +134,33 @@ function galaxyResultsHtml() {
       <td>${galaxyBadge(t)}</td>
       <td><button type="button" class="button small" data-galaxy-dl="${escapeHtml(galaxyKey(t))}" ${t.queued ? "disabled" : ""}>⬇ Download</button></td></tr>`).join("")}</tbody></table></div>`
       : `<p class="muted">${data.mode === "artist" ? `No songs where “${escapeHtml(data.query)}” is credited.` : "Nothing found."}</p>`}
-    ${albums.length ? `<h3>Albums (${albums.length})</h3><ul class="galaxy-albums">${albums.map(a => `<li>
+    ${albums.length ? `<h3>Albums (${albums.length})</h3>${galaxyAlbumBarHtml(albums)}<ul class="galaxy-albums">${albums.map(a => `<li>
       <button type="button" class="galaxy-album-card" data-galaxy-album="${escapeHtml(a.name)}" data-artist="${escapeHtml(data.query)}" aria-label="Open ${escapeHtml(a.name)}">
         ${galaxyThumb(a.source, a.pic_id, 300, "galaxy-album-art")}<span><b>${escapeHtml(a.name)}</b>${view.years[a.name] ? `<br><span class="muted">${view.years[a.name]}</span>` : ""}</span></button>
+      <label class="checkline"><input type="checkbox" data-galaxy-album-tick="${escapeHtml(a.name)}" ${galaxyAlbumTicked(a.name) ? "checked" : ""} ${a.name === "Unknown Album" ? "disabled" : ""}> <span class="dl-badge ${galaxyAlbumStatus(a.name) === "missing" ? "new" : galaxyAlbumStatus(a.name)}">${galaxyAlbumLabels[galaxyAlbumStatus(a.name)]}</span></label>
       <span class="muted">${a.songs} ${a.songs === 1 ? "song" : "songs"} here</span>
       <button type="button" class="button small" data-galaxy-album-dl="${escapeHtml(a.name)}" data-artist="${escapeHtml(data.query)}" ${a.name === "Unknown Album" ? "disabled" : ""}>⬇ Download album</button></li>`).join("")}</ul>` : ""}`;
+}
+
+function galaxyAlbumBarHtml(albums) {
+  const ticked = albums.filter(a => galaxyAlbumTicked(a.name)).length, bulk = galaxyView.bulk;
+  return `<div class="dl-actions"><button type="button" class="button small primary" data-galaxy-albums-selected ${ticked && !bulk ? "" : "disabled"}>${bulk ? `Queuing album ${bulk.done + 1} of ${bulk.total}…` : `⬇ Download selected albums (${ticked})`}</button>
+    <span class="muted">Missing albums start ticked. Tick a Partly one to get its missing songs. Albums you have are never ticked.</span></div>`;
+}
+
+// One click queues every ticked album, one after another, without holding the page.
+async function galaxyDownloadTicked() {
+  const view = galaxyView, names = (view.data?.albums || []).map(a => a.name).filter(galaxyAlbumTicked);
+  if (!names.length || view.bulk) return;
+  view.bulk = {done: 0, total: names.length}; renderDownloads();
+  let failed = 0;
+  for (const name of names) {
+    try { await galaxyDownloadAlbum(name, view.data.query); view.albumTicks.delete(name); }
+    catch (error) { failed += 1; }
+    view.bulk.done += 1; renderDownloads();
+  }
+  view.bulk = null; renderDownloads();
+  if (failed) toast(`${failed} ${failed === 1 ? "album" : "albums"} could not be queued. Try those again one by one.`);
 }
 
 // -- same-name artist cards --------------------------------------------------------------
@@ -197,7 +234,7 @@ async function galaxySearch() {
   view.source = $("#galaxy-source")?.value || view.source;
   if (!view.query) { toast("Type what to search for."); return; }
   const request = ++view.request;
-  Object.assign(view, {loading: true, album: null, cards: null, cardFilter: "all", preview: "", sort: {key: "", dir: 1}});
+  Object.assign(view, {loading: true, album: null, cards: null, cardFilter: "all", preview: "", sort: {key: "", dir: 1}, albumTicks: new Map()});
   view.selected.clear(); renderDownloads();
   try {
     const data = await api("/api/galaxy/search", {mode: view.mode, q: view.query, source: view.source});
@@ -315,6 +352,8 @@ function galaxyTrack(key) {
 }
 
 document.addEventListener("change", event => {
+  const tick = event.target.matches?.("[data-galaxy-album-tick]") ? event.target : null;
+  if (tick) { (galaxyView.albumTicks || (galaxyView.albumTicks = new Map())).set(tick.dataset.galaxyAlbumTick, tick.checked); renderDownloads(); return; }
   const box = event.target.closest?.("[data-galaxy-ytfirst]");
   if (box) { try { localStorage.setItem("tagcast.galaxyYoutubeFirst", box.checked ? "1" : "0"); } catch { /* private mode */ } }
 });
@@ -355,6 +394,7 @@ document.addEventListener("click", event => {
   }
   if (target.closest("[data-galaxy-dl-all]")) { downloadsRun(() => galaxyAdd(galaxyMissing(galaxyFiltered()), null)); return; }
   if (target.closest("[data-galaxy-album-all]")) { downloadsRun(() => galaxyAdd(galaxyWanted(view.album.tracks), view.album)); return; }
+  if (target.closest("[data-galaxy-albums-selected]")) { galaxyDownloadTicked(); return; }
   const albumDl = target.closest("[data-galaxy-album-dl]");
   if (albumDl) downloadsRun(() => galaxyDownloadAlbum(albumDl.dataset.galaxyAlbumDl, albumDl.dataset.artist));
 });

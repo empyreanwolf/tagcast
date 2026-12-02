@@ -1391,7 +1391,7 @@ document.addEventListener("DOMContentLoaded", boot, {once: true});
 // callers still just await the answer, or the same error the direct request would have thrown.
 const QUEUED_PATHS = new Set(["/api/save", "/api/artwork", "/api/artwork/undo", "/api/trash", "/api/trash/albums",
   "/api/tags/save", "/api/favourite", "/api/album-rating", "/api/artist-rating", "/api/album-favourite",
-  "/api/artist-favourite", "/api/playlist", "/api/playlist/artwork", "/api/lyrics/save"]);
+  "/api/artist-favourite", "/api/playlist", "/api/playlist/artwork", "/api/lyrics/save", "/api/albums/merge/save"]);
 
 async function api(path, body) {
   if (body !== undefined && QUEUED_PATHS.has(path) && typeof runQueued === "function") return runQueued(path, body);
