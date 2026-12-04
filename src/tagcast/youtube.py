@@ -425,6 +425,7 @@ class YtdlpWorker(FileWorker):
     _cover = None
 
     fetch_idle = 90.0  # fork v96: seconds without any sign of life from yt-dlp before the song counts as failed
+    fetch_post_idle = 1500.0  # fork v133: once the download is finished, ffmpeg converts it silently (an hour-long video takes minutes)
 
     def _fetch_watched(self, url, folder, hook):
         """Fork v96: ``_fetch_audio`` in a thread with a watchdog. yt-dlp can hang for ever reading a page; the
@@ -436,6 +437,8 @@ class YtdlpWorker(FileWorker):
 
         def watched(d):
             beat[0] = time.monotonic()
+            if d.get("status") == "finished":
+                box["converting"] = True
             if gone.is_set():
                 raise StopRequested()
             hook(d)
@@ -465,7 +468,7 @@ class YtdlpWorker(FileWorker):
             except JobCancelled:
                 gone.set()
                 raise
-            if time.monotonic() - beat[0] > self.fetch_idle:
+            if time.monotonic() - beat[0] > (self.fetch_post_idle if box.get("converting") else self.fetch_idle):
                 gone.set()
                 try:   # fork v125: leave the address and yt-dlp's last lines for the Claude digest
                     from . import activity, claude_digest

@@ -555,6 +555,22 @@ class V96Tests(unittest.TestCase):
         self.assertIn("did not answer", item["note"])
         self.assertEqual(len(called), 1)
 
+    def test_converting_a_finished_download_is_not_cut_off_as_stuck(self):
+        """v133: after the download reaches 100% yt-dlp runs ffmpeg (mp3 conversion) and prints nothing for a
+        long video; that silence is not a hang."""
+        import time
+        studio = LocalStudio()
+        yt = YouTube(studio, search=lambda q, playlists=False: [], fetch_audio=lambda *a: None)
+        yt.fetch_idle, yt.fetch_post_idle = 0.3, 5.0
+
+        def fetch(url, folder, hook):
+            hook({"status": "downloading", "downloaded_bytes": 1, "total_bytes": 1})
+            hook({"status": "finished"})
+            time.sleep(0.9)  # converting: silent for three times the idle limit
+            return "converted.mp3"
+        yt._fetch_audio = fetch
+        self.assertEqual(yt._fetch_watched("https://youtu.be/x", Path("."), lambda d: None), "converted.mp3")
+
     def test_a_fetch_that_keeps_reporting_progress_is_not_cut_off(self):
         import time
         studio = LocalStudio()
