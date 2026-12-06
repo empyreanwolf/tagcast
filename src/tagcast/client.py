@@ -28,6 +28,7 @@ from .album_guide import AlbumGuide
 from .album_info import AlbumInformation
 from .album_merge import AlbumMerge
 from .album_similar import AlbumSimilar
+from .cover_fix import CoverFix
 from .artist_bios import ArtistBiographies
 from .artist_cards import ArtistCards
 from .artist_cleanup import ArtistCleanup
@@ -470,6 +471,7 @@ class Studio:
         self.tags = Tags(self)
         self.album_merge = AlbumMerge(self)
         self.album_similar = AlbumSimilar(self)  # fork v130
+        self.cover_fix = CoverFix(self)  # fork v134
         self.queue_sync = QueueSync(self)
         self.combine_sets = False  # iBroadcast refuses update_album while this setting is on
         self.downloads = 0  # library downloads started so far; numbers each one

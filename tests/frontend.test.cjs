@@ -12378,3 +12378,43 @@ test("fork v131: the YouTube settings choose tracklist or YouTube timing for spl
   await p.change({matches: s => s === "[data-split-timing]", dataset: {splitTiming: "youtube"}, checked: true, value: "youtube"});
   assert.deepEqual(sent.at(-1), {url: "/api/youtube/settings", body: {split_timing: "youtube"}});
 });
+
+test("fork v134: Fix cover applies a sure cover, and offers the candidates when unsure", async () => {
+  const p = livePage(); await settle();
+  p.run('state.mode = "live"; globalThis.__calls = []; globalThis.__answer = {status: "fixed", source: "Deezer", album: "Beatnuts"}; api = async (path, body) => { __calls.push([path, body]); return __answer; }');
+  await p.run('coverFixAlbum("5")');
+  assert.deepEqual(JSON.parse(p.run("JSON.stringify(__calls[0])")), ["/api/cover-fix/album", {id: "5"}]);
+  assert.match(p.run("coverFixLastMessage"), /Deezer/);
+  p.run('__answer = {status: "choose", album: "Beatnuts", artist: "Beatnuts", candidates: [{url: "http://d/a.jpg", title: "Beatnuts (Deluxe)", tracks: 9, source: "Deezer"}]}');
+  await p.run('coverFixAlbum("5")');
+  const html = p.nodes.get("#cover-fix-content").innerHTML;
+  assert.match(html, /data-cover-fix-pick="http:\/\/d\/a\.jpg"/);
+  assert.match(html, /Beatnuts \(Deluxe\)/);
+  p.run('__answer = {artwork_id: 9}');
+  await p.click({"#cover-fix-content": {}, "[data-cover-fix-pick]": {dataset: {coverFixPick: "http://d/a.jpg", coverFixId: "5"}}});
+  assert.deepEqual(JSON.parse(p.run("JSON.stringify(__calls.at(-1))")), ["/api/cover-fix/apply", {id: "5", url: "http://d/a.jpg"}]);
+});
+
+test("fork v134: Fix covers for an artist or the library runs in the background and lists the unsure ones", async () => {
+  const p = livePage(); await settle();
+  p.run('state.mode = "live"; globalThis.__calls = []; globalThis.__running = true; api = async (path, body) => { __calls.push([path, body]); return path === "/api/cover-fix/status" ? {running: __running, total: 3, checked: 3, fixed: 1, none: 1, failed: 0, review: [{id: "2", name: "Mystery Tape", artist: "Beatnuts", current: "x", candidates: [{url: "http://d/m.jpg", title: "Mystery Tape (Deluxe)", tracks: 9, source: "Deezer"}]}]} : {running: true, total: 3, checked: 0, fixed: 0, none: 0, failed: 0, review: []}; }');
+  await p.run('coverFixRun("artist", "7")');
+  assert.deepEqual(JSON.parse(p.run("JSON.stringify(__calls[0])")), ["/api/cover-fix/start", {scope: "artist", artist_id: "7"}]);
+  p.run("__running = false");
+  await p.run("coverFixPoll()");
+  assert.match(p.run("coverFixLastMessage"), /1 fixed/);
+  const html = p.nodes.get("#cover-fix-content").innerHTML;
+  assert.match(html, /Mystery Tape/);
+  assert.match(html, /data-cover-fix-pick="http:\/\/d\/m\.jpg"/);
+  assert.match(html, /data-cover-fix-skip="2"/);
+});
+
+test("fork v134: the buttons are on the album editor, the artist page and the Overview", async () => {
+  const p = livePage(); await settle();
+  assert.match(p.run("coverFixButtonHtml('album', '5')"), /data-cover-fix-album="5"/);
+  assert.match(p.run("coverFixButtonHtml('artist', '7')"), /data-cover-fix-run="artist" data-cover-fix-artist="7"/);
+  assert.match(p.run("coverFixButtonHtml('library')"), /data-cover-fix-run="library"/);
+  mergeFrontendFixture(p);
+  await p.run('openEditor(["33"])');
+  assert.match(p.nodes.get("#editor-content").innerHTML, /data-cover-fix-album="33"/);
+});

@@ -1429,3 +1429,11 @@ ul.dl-failed>li{border:1px solid #d9a39c;border-radius:8px;padding:10px 12px;mar
 .empty-trash-pager{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:12px 0;font-size:12px;flex-wrap:wrap}
 
 .similar-pair{border-top:1px solid var(--line);padding:12px 0}.similar-album{margin:4px 0}.similar-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+
+/* fork v134: Fix covers */
+.artist-tools { margin-top: 8px; }
+.cover-fix-row { border-top: 1px solid var(--line, #2a2a2a); padding: 12px 0; }
+.cover-fix-head { display: flex; gap: 12px; align-items: center; justify-content: space-between; }
+.cover-fix-choices { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 10px; }
+.cover-fix-choice { width: 140px; margin: 0; font-size: 0.85rem; }
+.cover-fix-choice img { width: 120px; height: 120px; object-fit: cover; border-radius: 6px; display: block; margin-bottom: 4px; }

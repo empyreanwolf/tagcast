@@ -127,6 +127,7 @@ function renderOverview({account: a, stats: s}) {
       statTile("Playlists", s.playlists == null ? "—" : fmt(s.playlists), s.playlists == null ? "after the next download" : ""),
       statTile("Plays", fmt(a.plays), "counted by iBroadcast"), statTile("Collection size", bytes(s.size)), statTile("Playing time", duration(s.length)),
     ].join("")}</div>
+    ${live() ? `<div class="results-line">${coverFixButtonHtml("library")} <span class="muted">Finds albums with no cover or one picture shared by different albums, and fixes them in the background.</span></div>` : ""}
     ${serviceStatusPanel()}<div class="overview-grid">${healthCard(s)}${accountCard(a)}${formatsCard(s)}${uploadsCard(s)}${topCard(s)}</div>`;
   renderServiceStatus();
 }

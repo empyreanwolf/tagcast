@@ -452,6 +452,8 @@ class Handler(SimpleHTTPRequestHandler):
             self._run(self.studio.discography.active)
         elif url.path == "/api/more/links/active":
             self._run(self.studio.moresources.active_links)
+        elif url.path == "/api/cover-fix/status":  # fork v134
+            self._run(self.studio.cover_fix.status)
         elif url.path == "/api/more/split/plan":  # fork v131
             self._run(lambda: self.studio.moresources.split_plan(query.get("id")))
         elif url.path == "/api/pagelist/latest":
@@ -661,6 +663,10 @@ class Handler(SimpleHTTPRequestHandler):
             "/api/albums/merge/selection": self.studio.album_merge.selection,
             "/api/albums/merge/review": self.studio.album_merge.review,
             "/api/albums/merge/save": self.studio.album_merge.save,
+            "/api/cover-fix/album": self.studio.cover_fix.fix_album,        # fork v134
+            "/api/cover-fix/apply": self.studio.cover_fix.apply,
+            "/api/cover-fix/start": self.studio.cover_fix.start,
+            "/api/cover-fix/skip": self.studio.cover_fix.skip,
             "/api/albums/similar/scan": self.studio.album_similar.scan,    # fork v130
             "/api/albums/similar/dismiss": self.studio.album_similar.dismiss,
             "/api/duplicate-cleanup/preview": lambda b: self.studio.duplicate_cleanup.prepare(),
@@ -875,7 +881,7 @@ def record_task(task):
 QUEUED_PATHS = {"/api/save", "/api/artwork", "/api/artwork/undo", "/api/trash", "/api/trash/albums",
                 "/api/tags/save", "/api/favourite", "/api/album-rating", "/api/artist-rating",
                 "/api/album-favourite", "/api/artist-favourite", "/api/playlist", "/api/playlist/artwork",
-                "/api/lyrics/save", "/api/albums/merge/save"}
+                "/api/lyrics/save", "/api/albums/merge/save", "/api/cover-fix/album", "/api/cover-fix/apply"}
 
 # Successful requests that happen on their own (lookups while browsing, queue sync) are not
 # worth a line each; their failures still are.
@@ -885,7 +891,7 @@ QUIET_ROUTES = {"/api/queue-sync", "/api/galaxy/cards", "/api/galaxy/album-years
 _ROUTE_CATEGORIES = [
     (("/api/galaxy", "/api/bandcamp", "/api/soulseek", "/api/youtube", "/api/more", "/api/labels", "/api/spotify", "/api/downloads", "/api/discography", "/api/wishlist",
       "/api/complete", "/api/charts", "/api/recommendations", "/api/releases", "/api/digest", "/api/uploader", "/api/fingerprints"), "downloads"),
-    (("/api/save", "/api/artwork", "/api/tags", "/api/lyrics", "/api/tagclean", "/api/trash", "/api/album-rating",
+    (("/api/save", "/api/artwork", "/api/cover-fix", "/api/tags", "/api/lyrics", "/api/tagclean", "/api/trash", "/api/album-rating",
       "/api/artist-rating", "/api/favourite", "/api/album-favourite", "/api/artist-favourite", "/api/playlist",
       "/api/metadata-export"), "metadata"),
     (("/api/cleanup", "/api/artist-cleanup", "/api/duplicate-cleanup"), "cleanup"),
