@@ -25,6 +25,7 @@ import time
 from pathlib import Path
 
 from . import artist_match as match
+from . import spotify_find
 from .library import LibraryError
 
 log = logging.getLogger("tagcast")
@@ -132,6 +133,80 @@ class SpotDL:
             log.warning(self.install_error)
         finally:
             self.installing = False
+
+    # -- finding an album's Spotify page (fork v139) ---------------------------------------------
+
+    @property
+    def spotapi_env(self):
+        return Path(self.studio.home) / "spotapi-env"
+
+    def _spotapi_python(self):
+        return self.spotapi_env / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+
+    def _spotapi_install(self):
+        """SpotAPI in its own private environment, once, in the background (about a minute)."""
+        with self.lock:
+            if getattr(self, "spotapi_installing", False):
+                return
+            self.spotapi_installing = True
+
+        def work():
+            try:
+                if not self._spotapi_python().exists():
+                    subprocess.run([sys.executable, "-m", "venv", str(self.spotapi_env)], check=True, capture_output=True,
+                                   timeout=300, creationflags=NO_WINDOW)
+                out = subprocess.run([str(self._spotapi_python()), "-m", "pip", "install", "--quiet", "--upgrade", "spotapi"],
+                                     capture_output=True, text=True, timeout=900, creationflags=NO_WINDOW)
+                if out.returncode != 0:
+                    raise SpotifyError((out.stderr or out.stdout or "pip failed").strip()[-300:])
+                (self.spotapi_env / "spotapi-ok").write_text(time.strftime("%Y-%m-%d"), encoding="utf-8")
+            except (OSError, subprocess.SubprocessError, SpotifyError) as error:
+                self.spotapi_error = f"SpotAPI could not be installed ({str(error)[-120:]}). Add your own free Spotify app key under More sources > Spotify."
+                log.warning("Could not install SpotAPI: %s", error)
+            finally:
+                self.spotapi_installing = False
+        threading.Thread(target=work, daemon=True, name="spotapi-install").start()
+
+    def _spotapi_hits(self, query):
+        """Album hits for ``query`` through SpotAPI (no key). Raises SpotifyError when it is not ready or fails."""
+        if not (self._spotapi_python().exists() and (self.spotapi_env / "spotapi-ok").exists()):
+            if getattr(self, "spotapi_error", ""):
+                raise SpotifyError(self.spotapi_error)  # tried once this run; not again until Tagcast restarts
+            self._spotapi_install()
+            raise SpotifyError("SpotAPI is being installed (one time, about a minute). It is tried again on the next search; "
+                               "or add your own free Spotify app key under More sources > Spotify.")
+        try:
+            out = subprocess.run([str(self._spotapi_python()), "-c", spotify_find.SPOTAPI_HELPER, query], capture_output=True,
+                                 text=True, timeout=90, creationflags=NO_WINDOW, encoding="utf-8", errors="replace")
+        except subprocess.TimeoutExpired:
+            raise SpotifyError("SpotAPI took too long.") from None
+        except OSError as error:
+            raise SpotifyError(f"SpotAPI could not start ({error}).") from None
+        try:
+            return json.loads(out.stdout.strip().splitlines()[-1])
+        except (ValueError, IndexError):
+            raise SpotifyError("SpotAPI gave no answer: " + clean_error(out.stderr or out.stdout or "")[:160]) from None
+
+    def find_albums(self, artist, album, expected=None):
+        """Up to 3 Spotify albums that are exactly this artist's album, best first, each with its ``url`` (``[]`` when none).
+        Your own app key first (official search), SpotAPI when there is no key or Spotify refuses it."""
+        problems = []
+        if self.state.get("client_id") and self.state.get("client_secret"):
+            try:
+                import requests
+                hits = spotify_find.official_search(requests.Session(), self.state["client_id"], self.state["client_secret"], artist, album)
+                ranked = spotify_find.pick(hits, artist, album, expected)
+                if ranked:
+                    return ranked
+            except spotify_find.FindError as error:
+                problems.append(str(error))
+        try:
+            return spotify_find.pick(self._spotapi_hits(f"{artist} {album}"), artist, album, expected)
+        except SpotifyError as error:
+            problems.append(str(error))
+        if problems and not self.state.get("client_id"):
+            raise SpotifyError(problems[-1])
+        return []
 
     def save_settings(self, body):
         if not isinstance(body, dict):

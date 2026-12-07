@@ -468,3 +468,35 @@ class V138SingleViaSpotifyTests(unittest.TestCase):
         source, note = d._album("Coldplay", "Yellow", "missing", None, None, expected=12)
         self.assertIsNone(source)
         self.assertEqual(added, [])
+
+
+class V139AlbumViaSpotifyTests(V138SingleViaSpotifyTests):
+    """v139: a whole album every other source misses is found on Spotify by artist + title, checked by track count."""
+
+    def album_studio(self, ranked, rows_by_url):
+        d, added = self.make([])
+        seen = []
+        d.studio.spotify = type("S", (), {
+            "find_albums": lambda self, artist, album, expected=None: ranked,
+            "songs": lambda self, url: seen.append(url) or rows_by_url[url]})()
+        return d, added, seen
+
+    @staticmethod
+    def rows(n):
+        return [{"url": f"https://youtu.be/{i}", "title": f"T{i}", "artist": "A", "album": "Alb"} for i in range(n)]
+
+    def test_the_best_link_with_the_right_track_count_is_queued(self):
+        ranked = [{"url": "https://open.spotify.com/album/BAD"}, {"url": "https://open.spotify.com/album/GOOD"}]
+        d, added, seen = self.album_studio(ranked, {ranked[0]["url"]: self.rows(3), ranked[1]["url"]: self.rows(12)})
+        source, note = d._album("Artist", "Alb", "missing", None, None, expected=12)
+        self.assertEqual(source, "Spotify")
+        self.assertEqual(seen, [ranked[0]["url"], ranked[1]["url"]])
+        self.assertEqual(len(added[0]), 12)
+
+    def test_no_believable_album_means_not_found_as_before(self):
+        ranked = [{"url": "https://open.spotify.com/album/BAD"}]
+        d, added, seen = self.album_studio(ranked, {ranked[0]["url"]: self.rows(2)})
+        source, note = d._album("Artist", "Alb", "missing", None, None, expected=12)
+        self.assertIsNone(source)
+        self.assertEqual(added, [])
+        self.assertIn("Spotify", note)

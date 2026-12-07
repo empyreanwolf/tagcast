@@ -1047,6 +1047,37 @@ class Discography:
             return None
         return "Spotify", moresources._spotify_note([row], result)
 
+    def _spotify_album(self, name, title, expected, tried):
+        """fork v139: the album's own Spotify page, found by artist + title (not spotDL's closest-match text search) and
+        accepted only when its track list is about as long as the album should be; its songs are then matched like a pasted
+        Spotify link. This is the link you would otherwise Google and paste into Paste links."""
+        spotify = getattr(self.studio, "spotify", None)
+        moresources = getattr(self.studio, "moresources", None)
+        find = getattr(spotify, "find_albums", None)
+        if find is None or moresources is None or "spotify" in self.skipped:
+            return None
+        try:
+            ranked = find(name, title, expected)
+        except LibraryError as error:
+            tried.append(f"Spotify · {str(error)[:120]}")
+            return None
+        for candidate in ranked:
+            try:
+                rows = spotify.songs(candidate["url"])
+            except LibraryError as error:
+                log.info("Spotify album %s could not be read: %s", candidate.get("url"), error)
+                continue
+            if not rows or (expected and len(rows) < max(1, round(expected * 0.7))):
+                continue
+            try:
+                result = moresources.add(rows, query=f"{name} {title}")
+            except LibraryError as error:
+                log.info("Spotify album for %s - %s could not be queued: %s", name, title, error)
+                continue
+            return "Spotify", moresources._spotify_note(rows, result)
+        tried.append("Spotify · no album with that title and track count" if ranked else "Spotify · album not found")
+        return None
+
     def _youtube(self):
         youtube = getattr(self.studio, "youtube", None)
         return youtube if youtube is not None and youtube.enabled() and "youtube" not in self.skipped else None
@@ -1144,6 +1175,11 @@ class Discography:
             if found:
                 return found
             tried.append("Spotify · no close match")
+        else:
+            self._step(ctx, f"{title}: finding it on Spotify…")
+            found = self._spotify_album(name, title, expected, tried)
+            if found:
+                return found
         # 3. Soulseek (whole albums only; a partly owned album would be fetched again)
         soulseek = getattr(self.studio, "soulseek", None)
         if soulseek is not None and soulseek.configured() and status != "partly" and "soulseek" not in self.skipped:
