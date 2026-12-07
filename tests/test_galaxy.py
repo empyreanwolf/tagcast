@@ -247,6 +247,24 @@ class DownloadTests(unittest.TestCase):
                          "downloaded")
         self.assertEqual(self.studio.galaxy.add([self.track(9, "Magic", n=1)], "Coldplay")["held"], 1)
 
+    def test_tracks_by_unrelated_artists_in_an_album_are_skipped_unless_asked_for(self):
+        """v135: Galaxy listed a 16-track mixtape together with 12 songs by other artists under one name."""
+        rows = [self.track(i, f"Song {i}", "Conway The Machine", "Paint Houses", n=i) for i in (1, 2, 3)] \
+            + [self.track(4, "Guest Song", "Conway The Machine", "Paint Houses", n=4) | {"artists": ["Kobe King", "Conway The Machine"]}] \
+            + [self.track(5, "Other One", "Zavage", "Paint Houses", n=5), self.track(6, "Other Two", "Kobe King", "Paint Houses", n=6)]
+        result = self.studio.galaxy.add(rows, album_artist="Conway The Machine", total=6)
+        self.assertEqual(result["queued"], 4)
+        self.assertEqual(result["other_artists"], {"count": 2, "names": ["Zavage", "Kobe King"], "ids": ["5", "6"]})
+        again = self.studio.galaxy.add(rows[4:], album_artist="Conway The Machine", total=6, include_other=True)
+        self.assertEqual((again["queued"], again.get("other_artists")), (2, None))
+
+    def test_a_compilation_or_a_mostly_foreign_list_is_never_trimmed(self):
+        rows = [self.track(1, "A", "X", "Comp", n=1), self.track(2, "B", "Y", "Comp", n=2), self.track(3, "C", "Z", "Comp", n=3)]
+        self.assertEqual(self.studio.galaxy.add(rows, album_artist="Various Artists", total=3)["queued"], 3)
+        rows = [self.track(11, "A2", "Main", "Split", n=1), self.track(12, "B2", "Y", "Split", n=2), self.track(13, "C2", "Z", "Split", n=3)]
+        result = self.studio.galaxy.add(rows, album_artist="Main", total=3)
+        self.assertEqual((result["queued"], result.get("other_artists")), (3, None))
+
     def test_fallbacks_and_failures(self):
         # No 320 link: 128 is used.
         self.gd.urls[("netease", "1", 128)] = "https://cdn.example/1.mp3"
@@ -335,6 +353,22 @@ class DownloadTests(unittest.TestCase):
         self.assertEqual(item["state"], "done", item.get("note"))
         self.assertTrue(item["payload"]["allow_short"])
         self.assertNotIn("short_seconds", item)
+
+    def test_a_short_file_named_like_a_skit_or_intro_is_kept_without_asking(self):
+        """v135: an unknown short file called "Intro" or "(Skit)" is a short track, not a preview worth stopping for."""
+        for i, title in enumerate(["Intro", "House (Skit)", "Outro (feat. Someone)"], start=1):
+            self._short_file(31.0)
+            self.gd.urls[("netease", str(i), 320)] = f"https://cdn.example/{i}.mp3"
+            self.studio.galaxy.add([self.track(i, title, n=i)])
+        wait_idle(self.studio)
+        self.assertEqual([x["state"] for x in self.manager.state["queue"]], ["done", "done", "done"])
+
+    def test_a_skit_name_does_not_override_musicbrainz_saying_it_is_a_preview(self):
+        self._short_file(30.0)
+        self.studio.mb.answers["Intro"] = self._mb(192.0)
+        self.studio.galaxy.add([self.track(1, "Intro")])
+        wait_idle(self.studio)
+        self.assertIn("Preview only", self.manager.state["queue"][0]["note"])
 
     def test_pause_top_and_clear(self):
         self.studio.galaxy.control("pause")

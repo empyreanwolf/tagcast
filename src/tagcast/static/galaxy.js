@@ -7,7 +7,7 @@
 // Downloads go to the shared queue; songs you may have go to Needs your decision.
 const galaxyView = {
   mode: "artist", query: "", source: "netease", data: null, album: null, cards: null, cardsFor: "",
-  cardFilter: "all", years: {}, selected: new Set(), sort: {key: "", dir: 1}, preview: "", loading: false, request: 0,
+  cardFilter: "all", years: {}, selected: new Set(), sort: {key: "", dir: 1}, preview: "", loading: false, request: 0, otherArtists: null,
 };
 const galaxyModes = [["artist", "Artist"], ["album", "Album"], ["track", "Track"]];
 const galaxySources = [["netease", ""], ["joox", ""], ["bilibili", ""], ["tencent", "often closed"], ["kuwo", "often closed"],
@@ -217,6 +217,7 @@ function galaxyAlbumHtml() {
       <p>${escapeHtml(a.album_artist)}${view.years[a.album] ? ` · ${view.years[a.album]}` : ""} · ${a.tracks.length} tracks${have ? ` · ✓ you have ${have}` : ""}</p>
       <div class="dl-actions"><button type="button" class="button primary" data-galaxy-album-all ${galaxyWanted(a.tracks).length ? "" : "disabled"}>⬇ Download album (${galaxyWanted(a.tracks).length})</button>${galaxyWanted(a.tracks).length < a.tracks.length ? `<span class="muted">${a.tracks.length - galaxyWanted(a.tracks).length} instrumental left out</span>` : ""}
         <button type="button" class="button" data-galaxy-dl-selected ${picked ? "" : "disabled"}>⬇ Download selected (${picked})</button></div>
+      ${view.otherArtists && view.otherArtists.tracks.length ? `<p class="muted galaxy-other">${view.otherArtists.count} tracks by other artists (${view.otherArtists.names.map(escapeHtml).join(", ")}), not downloaded. <button type="button" class="button" data-galaxy-other>Download them too</button></p>` : ""}
       <p class="muted">Missing songs are queued; songs you may have wait in Needs your decision. Click a song to see its tags and file name.</p></div></div>
     <table class="dl-table galaxy-table"><thead><tr><th></th><th></th><th>#</th><th>Title</th><th>Artists</th><th>Status</th></tr></thead><tbody>${a.tracks.map(t => `<tr class="${view.preview === galaxyKey(t) ? "selected" : ""}">
       <td><input type="checkbox" data-galaxy-select="${escapeHtml(galaxyKey(t))}" aria-label="Select ${escapeHtml(t.title)}" ${view.selected.has(galaxyKey(t)) ? "checked" : ""}></td>
@@ -314,7 +315,7 @@ async function galaxyViaYoutube(tracks) {
   return {left, queued};
 }
 
-async function galaxyAdd(tracks, album) {
+async function galaxyAdd(tracks, album, includeOther = false) {
   if (!tracks.length) return;
   tracks = galaxyByAlbum(tracks);
   let viaYoutube = 0;
@@ -329,10 +330,11 @@ async function galaxyAdd(tracks, album) {
       return;
     }
   }
-  const body = album ? {tracks: tracks.map(t => ({...t, track_no: t.track_no})), album_artist: album.album_artist, total: album.tracks.length}
+  const body = album ? {tracks: tracks.map(t => ({...t, track_no: t.track_no})), album_artist: album.album_artist, total: album.tracks.length, ...(includeOther ? {include_other: true} : {})}
     : {tracks: tracks.map(({track_no, ...t}) => t)};
   const result = await api("/api/galaxy/add", body);
   downloadsNote(`${viaYoutube ? `${viaYoutube} from YouTube, ` : ""}${result.queued} queued${result.held ? `, ${result.held} waiting in Needs your decision` : ""}${result.skipped ? `, ${result.skipped} already listed` : ""}.`);
+  galaxyView.otherArtists = result.other_artists ? {...result.other_artists, tracks: tracks.filter(t => result.other_artists.ids.includes(String(t.id))), album} : null;
   const queued = new Set();
   galaxyView.selected.clear();
   await loadDownloads();
@@ -393,6 +395,7 @@ document.addEventListener("click", event => {
     downloadsRun(() => galaxyAdd(list.filter(t => view.selected.has(galaxyKey(t))), view.album)); return;
   }
   if (target.closest("[data-galaxy-dl-all]")) { downloadsRun(() => galaxyAdd(galaxyMissing(galaxyFiltered()), null)); return; }
+  if (target.closest("[data-galaxy-other]")) { const o = galaxyView.otherArtists; galaxyView.otherArtists = null; downloadsRun(() => galaxyAdd(o.tracks, o.album, true)); return; }
   if (target.closest("[data-galaxy-album-all]")) { downloadsRun(() => galaxyAdd(galaxyWanted(view.album.tracks), view.album)); return; }
   if (target.closest("[data-galaxy-albums-selected]")) { galaxyDownloadTicked(); return; }
   const albumDl = target.closest("[data-galaxy-album-dl]");

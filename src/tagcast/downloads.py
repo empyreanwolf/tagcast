@@ -160,6 +160,18 @@ EDITION_BRACKET = re.compile(r"\s*[(\[（【][^)\]）】]*\b" + EDITION_WORDS + 
 EDITION_TAIL = re.compile(r"\s+[-–—:]\s+[^-–—:]*\b" + EDITION_WORDS + r"\b[^-–—:]*$", re.I)
 
 
+GENERIC_WORDS = ("intro", "outro", "skit", "interlude", "interview", "prelude", "prologue", "epilogue", "intermission", "reprise")
+
+
+def _elsewhere(item, hit_album):
+    """Fork v135: a bare generic title ("Intro", "Skit") only counts as the same song on the same album;
+    Conway's "Intro" on one tape is not his "Intro" on another."""
+    if song_key(item.get("title", "")) not in {song_key(w) for w in GENERIC_WORDS}:
+        return False
+    want, got = item.get("album") or "", hit_album or ""
+    return bool(want and got) and album_base_key(want) != album_base_key(got)
+
+
 def album_base_key(title):
     """The album key without edition words: "None Shall Pass (Bonus Edition)" -> "none shall pass".
     Fork v98: a "(from ...)" / "(Original Motion Picture ...)" tag is stripped the same way."""
@@ -275,7 +287,7 @@ def check_item(item, library_index, history_index):
     found = []
     if item["kind"] == "song":
         for hit in library_index.songs.get(song_key(item["title"]), []) if library_index else []:
-            if _overlap(keys, named, hit["keys"], hit["named"]):
+            if _overlap(keys, named, hit["keys"], hit["named"]) and not _elsewhere(item, hit["album"]):
                 found.append({"where": "ibroadcast", "title": hit["title"], "artist": hit["artist"],
                               "album": hit["album"], "album_id": hit["album_id"]})
         if not found and keys and library_index:
@@ -283,20 +295,20 @@ def check_item(item, library_index, history_index):
             seen = set()
             for key in keys:
                 for hit in getattr(library_index, "by_artist", {}).get(key, []):
-                    if hit["track_id"] not in seen and close_title(item["title"], hit["title"]):
+                    if hit["track_id"] not in seen and close_title(item["title"], hit["title"]) and not _elsewhere(item, hit["album"]):
                         seen.add(hit["track_id"])
                         found.append({"where": "ibroadcast", "title": hit["title"], "artist": hit["artist"],
                                       "album": hit["album"], "album_id": hit["album_id"], "close": True})
         if found:
             return {"status": "have", "you_have": found[:EXAMPLES]}
         for other, other_named, entry in history_index.songs.get(song_key(item["title"]), []):
-            if _overlap(keys, named, other, other_named):
+            if _overlap(keys, named, other, other_named) and not _elsewhere(item, entry.get("album")):
                 found.append(_history_hit(entry))
         if not found and keys:
             seen = set()
             for key in keys:
                 for other, other_named, entry in getattr(history_index, "by_artist", {}).get(key, []):
-                    if id(entry) not in seen and close_title(item["title"], entry.get("title", "")):
+                    if id(entry) not in seen and close_title(item["title"], entry.get("title", "")) and not _elsewhere(item, entry.get("album")):
                         seen.add(id(entry))
                         found.append({**_history_hit(entry), "close": True})
         return {"status": "downloaded" if found else "new", "you_have": found[-EXAMPLES:]}

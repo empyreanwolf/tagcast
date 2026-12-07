@@ -404,3 +404,20 @@ class PcRecordTests(unittest.TestCase):
             pc.record({"title": "A", "artists": ["B"], "source": "galaxy"})
             pc.set_pc("New", folder)
             self.assertEqual(pc.state["history"][0]["pc"], "New")
+
+
+class GenericTitleTests(unittest.TestCase):
+    """v135: an "Intro" by the same artist on another album is not the same song."""
+
+    def test_intro_on_another_album_is_new_but_the_same_album_is_still_had(self):
+        from tagcast.downloads import HistoryIndex, check_item
+        history = HistoryIndex([{"title": "Intro", "artists": ["Conway The Machine"], "album": "Speshal Machinery", "source": "galaxy"}])
+        other = check_item({"kind": "song", "title": "Intro", "artist": "Conway The Machine", "album": "I Heard You Paint Houses"}, None, history)
+        same = check_item({"kind": "song", "title": "Intro", "artist": "Conway The Machine", "album": "Speshal Machinery"}, None, history)
+        self.assertEqual((other["status"], same["status"]), ("new", "downloaded"))
+
+    def test_a_normal_title_still_matches_across_albums(self):
+        from tagcast.downloads import HistoryIndex, check_item
+        history = HistoryIndex([{"title": "Yellow", "artists": ["Coldplay"], "album": "Parachutes", "source": "galaxy"}])
+        result = check_item({"kind": "song", "title": "Yellow", "artist": "Coldplay", "album": "Greatest Hits"}, None, history)
+        self.assertEqual(result["status"], "downloaded")

@@ -12418,3 +12418,17 @@ test("fork v134: the buttons are on the album editor, the artist page and the Ov
   await p.run('openEditor(["33"])');
   assert.match(p.nodes.get("#editor-content").innerHTML, /data-cover-fix-album="33"/);
 });
+
+test("fork v135: tracks by other artists are skipped, the note names them, and one click downloads them too", async () => {
+  const p = livePage(); await settle();
+  const t = (id, artist) => ({source: "netease", id: String(id), title: "S" + id, artists: [artist], album: "Alb", track_no: id, path: "x.{ext}"});
+  const album = {found: true, album: "Alb", album_artist: "Conway", source: "netease", tracks: [t(1, "Conway"), t(2, "Conway"), t(3, "Zavage")]};
+  p.run(`globalThis.__bodies = []; api = async (path, body) => { if (path === "/api/galaxy/add") { __bodies.push(body); return body.include_other ? {queued: 1, held: 0, skipped: 0} : {queued: 2, held: 0, skipped: 0, other_artists: {count: 1, names: ["Zavage"], ids: ["3"]}}; } return {}; };
+    galaxyView.album = ${JSON.stringify(album)}; galaxyYoutubeFirst = () => false; loadDownloads = async () => {}; renderDownloads = () => {};`);
+  await p.run("galaxyAdd(galaxyView.album.tracks, galaxyView.album)");
+  assert.match(p.run("galaxyAlbumHtml()"), /1 tracks by other artists \(Zavage\), not downloaded[\s\S]*data-galaxy-other/);
+  assert.equal(JSON.parse(p.run("JSON.stringify(__bodies[0].include_other === undefined)")), true);
+  await p.run("galaxyAdd(galaxyView.otherArtists.tracks, galaxyView.otherArtists.album, true)");
+  assert.equal(JSON.parse(p.run("JSON.stringify(__bodies[1].include_other)")), true);
+  assert.deepEqual(JSON.parse(p.run("JSON.stringify(__bodies[1].tracks.map(x => x.id))")), ["3"]);
+});

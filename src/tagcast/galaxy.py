@@ -31,6 +31,7 @@ from pathlib import Path
 
 import requests
 
+from .artist_match import match_key
 from .library import LibraryError
 
 log = logging.getLogger("tagcast")
@@ -1128,10 +1129,31 @@ class Galaxy:
 
     # -- queueing --------------------------------------------------------------------
 
-    def add(self, tracks, album_artist=None, total=None, album=False):
+    @staticmethod
+    def _other_artists(tracks, album_artist):
+        """Fork v135: tracks credited to nobody related to the album artist (Galaxy once listed a mixtape together with
+        12 songs by other artists under the same album name). Only when the album artist owns the bigger share;
+        compilations and split releases are never trimmed. Returns [(index, primary artist)]."""
+        from .downloads import artist_keys  # late: downloads imports this module
+        mine = artist_keys(album_artist)
+        if not mine or match_key(album_artist) in ("variousartists", "va", "various"):
+            return []
+        foreign = [(i, str((t.get("artists") or [""])[0])) for i, t in enumerate(tracks)
+                   if not (artist_keys(*[str(a) for a in t.get("artists") or []]) & mine)]
+        return foreign if foreign and len(tracks) - len(foreign) > len(foreign) else []
+
+    def add(self, tracks, album_artist=None, total=None, album=False, include_other=False):
         """Queue songs. Songs you may have (iBroadcast, history, already in the folder) are held."""
         if not isinstance(tracks, list) or not tracks or len(tracks) > 500:
             raise GalaxyError("Choose between 1 and 500 songs.")
+        other = {}
+        if total and album_artist and not include_other:
+            skipped = self._other_artists([t for t in tracks if isinstance(t, dict)], album_artist)
+            if skipped:
+                gone = {i for i, _ in skipped}
+                other = {"count": len(gone), "names": list(dict.fromkeys(a for _, a in skipped if a))[:6],
+                         "ids": [str(tracks[i].get("id")) for i in sorted(gone)]}
+                tracks = [t for i, t in enumerate(tracks) if i not in gone]
         items = []
         for t in tracks:
             if not isinstance(t, dict) or not str(t.get("id", "")).strip() or not str(t.get("title", "")).strip():
@@ -1155,7 +1177,7 @@ class Galaxy:
 
         result = self.manager.submit(items, "galaxy", pre_check=on_disk, album=album)
         self.ensure_worker()
-        return result
+        return {**result, "other_artists": other} if other else result
 
     # -- queue controls ----------------------------------------------------------------
 
@@ -1468,7 +1490,7 @@ class Galaxy:
         self._step(jid, 2, f"Matched “{mbinfo['release_title']}” {mbinfo['year']}".strip() if mbinfo
                    else "No match - year/genre missing")
         if real < SHORT_SECONDS and not p.get("allow_short"):
-            self.check_short(jid, real, (mbinfo or {}).get("length_s", 0))
+            self.check_short(jid, real, (mbinfo or {}).get("length_s", 0), job["title"])
         track_no, total = to_int(p.get("track_no"), 0), to_int(p.get("track_total"), 0)
         if mbinfo and not p.get("fixed_numbering"):
             track_no = mbinfo.get("track_no") or track_no
@@ -1665,7 +1687,17 @@ class Galaxy:
             raise JobFailed(f"Preview only ({real:.0f}s" + (f", {why})" if why else ")"))
         return fmt, real
 
-    def check_short(self, jid, real, mb_length):
+    @staticmethod
+    def short_by_name(title):
+        """Fork v135: the title itself says it is a short track ("Intro", "Outro (feat. X)", "House (Skit)")."""
+        from .downloads import GENERIC_WORDS  # late: downloads imports this module
+        filler = {"the", "a", "pt", "part", "i", "ii", "iii", "iv"}
+        base = re.findall(r"[a-z]+", re.sub(r"\([^)]*\)|\[[^\]]*\]", " ", str(title)).lower())
+        inside = re.findall(r"[a-z]+", " ".join(re.findall(r"[\(\[]([^\)\]]*)[\)\]]", str(title))).lower())
+        return (bool(base) and all(w in GENERIC_WORDS or w in filler for w in base) and any(w in GENERIC_WORDS for w in base)) \
+            or any(w in GENERIC_WORDS for w in inside)
+
+    def check_short(self, jid, real, mb_length, title=""):
         """A file under SHORT_SECONDS that arrived whole: a real short track (an intro, a skit)
         or a ~30 s preview whose announced size was the preview's own. Short alone is not proof
         (v31): MusicBrainz's length for the recording decides when it knows the song; when it
@@ -1675,6 +1707,8 @@ class Galaxy:
                 return  # MusicBrainz agrees the song is this short
             mins, secs = divmod(round(mb_length), 60)
             raise JobFailed(f"Preview only ({real:.0f}s; MusicBrainz says {mins}:{secs:02d})")
+        if self.short_by_name(title):
+            return  # v135: nothing says it is a preview, and its name says it is short
         self.manager.update_item(jid, short_seconds=round(real))
         raise JobFailed(f"Maybe a preview ({real:.0f}s) - if it really is a short track, press Keep it")
 
