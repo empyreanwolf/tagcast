@@ -8,6 +8,7 @@ lengths into cut times scaled to the video, snap each cut to the nearest quiet g
 import re
 
 _TIME = re.compile(r"[\s(\[]*((?:\d{1,2}:)?\d{1,2}:\d{2})[)\]]*\s*$")
+_LEAD = re.compile(r"^\s*[(\[]?((?:\d{1,2}:)?\d{1,2}:\d{2})[)\]]?\s*[-–—:.)]?\s+(?=\S)")
 _NUM = re.compile(r"^\s*\d{1,3}\s*[.)\-–]\s+")
 _DASH = re.compile(r"\s[–—]\s")
 _WORDS = re.compile(r"[^\w]+", re.UNICODE)
@@ -25,10 +26,15 @@ def parse_tracklist(text):
     line has one (so headings like "Tracklist" or "Credits" drop out); otherwise every line is a track."""
     rows = []
     for raw in str(text or "").splitlines():
-        line = _NUM.sub("", raw.strip())
+        line = raw.strip()
+        lead = _LEAD.match(line)  # v136: "3:32 Title" is where the track STARTS (YouTube description style)
+        start = None
+        if lead:
+            start, line = _seconds(lead.group(1)), line[lead.end():]
+        line = _NUM.sub("", line)
         if not line:
             continue
-        found = _TIME.search(line)
+        found = None if start is not None else _TIME.search(line)
         if found:
             length, line = _seconds(found.group(1)), line[:found.start()]
         else:
@@ -37,10 +43,24 @@ def parse_tracklist(text):
         parts = _DASH.split(line, 1)
         artist, title = (parts[0].strip(), parts[1].strip()) if len(parts) == 2 else ("", line.strip())
         if title:
-            rows.append({"artist": artist, "title": title, "length": length})
-    if any(r["length"] is not None for r in rows):
-        rows = [r for r in rows if r["length"] is not None]
+            rows.append({"artist": artist, "title": title, "length": length, "start": start})
+    if any(r["length"] is not None or r["start"] is not None for r in rows):
+        rows = [r for r in rows if r["length"] is not None or r["start"] is not None]
     return rows
+
+
+def anchors_from_starts(tracks):
+    """``{track index: start}`` from a pasted list that gives each track's start time; only when the times
+    run forward (otherwise they were not start times)."""
+    out, last = {}, -1.0
+    for i, track in enumerate(tracks):
+        start = track.get("start")
+        if start is None:
+            continue
+        if start <= last:
+            return {}
+        out[i], last = float(start), float(start)
+    return out if len(out) >= 2 else {}
 
 
 def _norm(text):

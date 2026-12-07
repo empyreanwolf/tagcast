@@ -1,6 +1,7 @@
 import unittest
 
 from tagcast.video_split import anchors_from_chapters, cross_hints, parse_silences, parse_tracklist, plan_cuts
+from tagcast import video_split
 
 
 class TracklistTests(unittest.TestCase):
@@ -76,3 +77,26 @@ class CrossCheckTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LeadingTimeTests(unittest.TestCase):
+    """v136: a description-style list ("3:32 Title") gives start times, not lengths."""
+
+    TEXT = "Tracklist\n0:00 FourFiftySix (Prelude)\n0:31 WRBYF\n3:32 FourBossCommandments\n7:27 Headcrack feat. Showly & Tye Henny"
+
+    def test_leading_times_are_starts_and_the_titles_are_clean(self):
+        rows = video_split.parse_tracklist(self.TEXT)
+        self.assertEqual([r["title"] for r in rows], ["FourFiftySix (Prelude)", "WRBYF", "FourBossCommandments", "Headcrack feat. Showly & Tye Henny"])
+        self.assertEqual([r["start"] for r in rows], [0.0, 31.0, 212.0, 447.0])
+
+    def test_starts_become_fixed_cuts_and_lengths(self):
+        rows = video_split.parse_tracklist(self.TEXT)
+        anchors = video_split.anchors_from_starts(rows)
+        self.assertEqual(anchors, {0: 0.0, 1: 31.0, 2: 212.0, 3: 447.0})
+        plan = video_split.plan_cuts(600.0, [None] * 4, anchors, [])
+        self.assertEqual([c["start"] for c in plan], [0.0, 31.0, 212.0, 447.0])
+        self.assertEqual({c["source"] for c in plan}, {"anchor"})
+
+    def test_trailing_lengths_still_work(self):
+        rows = video_split.parse_tracklist("1. Song A 3:10\n2. Song B 4:00")
+        self.assertEqual([(r["title"], r["length"], r.get("start")) for r in rows], [("Song A", 190.0, None), ("Song B", 240.0, None)])

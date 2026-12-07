@@ -372,6 +372,7 @@ class MoreSources(YtdlpWorker):
             if duration <= 0:
                 raise MoreError("Couldn't read how long this video is.")
             anchors = video_split.anchors_from_chapters(tracks, chapters) if len(chapters) >= 2 else {}
+            anchors = {**anchors, **video_split.anchors_from_starts(tracks)}  # v136: the pasted list's own start times win
             hints = {}
             if other:
                 try:
