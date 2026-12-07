@@ -117,6 +117,13 @@ def html_to_lines(source):
         return "\n"
     source = re.sub(r"(?is)<table\b[^>]*>(.*?)</table>", lambda m: table_lines(m.group(1)) or m.group(0), source)  # fork v111
     source = re.sub(r"(?is)<tr\b[^>]*>(.*?)</tr>", row, source)
+    def italic_heading(m):  # fork v136: "<h2>Artist, <em>Album</em></h2>" -> "Artist - Album"
+        found = re.fullmatch(r"(?is)\s*(.+?)[\s,:–—-]*<(em|i)\b[^>]*>(.+?)</\2>\s*", m.group(1))
+        if not found:
+            return m.group(0)
+        artist, album = clean_text(TAG.sub("", found.group(1))), clean_text(TAG.sub("", found.group(3)))
+        return f"\n• {artist} - {album}\n" if artist and album else m.group(0)
+    source = re.sub(r"(?is)<h[1-6]\b[^>]*>(.*?)</h[1-6]>", italic_heading, source)
     source = re.sub(r"(?i)<(?:li|h[1-6])\b[^>]*>", "\n• ", source)
     source = re.sub(r"(?i)</?(?:p|div|br|ul|ol|section|article|table|tr|blockquote|figure|figcaption|dt|dd|li|h[1-6])\b[^>]*>", "\n", source)
     return [line for line in (clean_text(TAG.sub("", part)) for part in source.split("\n")) if line]
@@ -170,6 +177,11 @@ def ld_candidates(source):
 def split_artist_album(line):
     """One line -> (artist, album, year) or None. Rules, in order: "Album by Artist", a quoted
     album after the artist, then "Artist - Album" (the first dash)."""
+    if "|" in line:  # fork v136: a pasted "Artist | Album |" table row
+        cells = [c for c in (clean_text(x) for x in line.split("|")) if c]
+        if len(cells) < 2 or {w.casefold() for w in cells[:2]} <= HEADER_WORDS or all(re.fullmatch(r":?-{2,}:?", c) for c in cells):
+            return None
+        return cells[0], cells[1], ""
     text = clean_text(NUMBERING.sub("", line, count=1))
     year = ""
     m = YEAR_TAIL.search(text)

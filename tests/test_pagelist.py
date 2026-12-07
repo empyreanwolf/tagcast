@@ -192,3 +192,24 @@ class V126LatestTests(unittest.TestCase):
         pl.jobs["a"] = {"id": "a", "state": "done", "source": "x.test", "total": 3, "items": []}
         pl.jobs["b"] = {"id": "b", "state": "running", "source": "y.test", "total": 1, "items": []}
         self.assertEqual(pl.latest(), {"id": "a", "source": "x.test", "total": 3})
+
+
+class ItalicHeadingTests(unittest.TestCase):
+    """v136: "## Artist, *Album*" headings (Shatter the Standards) read as artist and album."""
+
+    HTML = ("<h1>The 50 best rap albums of 2026</h1><p>Intro text here.</p>"
+            "<h2>Roc Marciano, <em>656</em></h2><p>Review.</p>"
+            "<h2>RJD2 &amp; Supastition, <i>According To…</i></h2><p>Review.</p>"
+            "<h2>Mick Jenkins &amp; greenSLLIME, <em>A BLACK ASS KUNG-FU FLICK</em></h2><p>Review.</p>")
+
+    def test_italic_album_in_a_heading(self):
+        found = candidates_from_lines(html_to_lines(self.HTML))
+        self.assertEqual([(i["artist"], i["album"]) for i in found], [
+            ("Roc Marciano", "656"), ("RJD2 & Supastition", "According To…"),
+            ("Mick Jenkins & greenSLLIME", "A BLACK ASS KUNG-FU FLICK")])
+
+    def test_pasted_pipe_table_reads_one_album_per_row(self):
+        text = "| Artist | Album |\n| --- | --- |\n| Roc Marciano | 656 |\n| RJD2 & Supastition | According To... |\nJuga-Naut | Bootleg Boutique Mixtape |"
+        found = candidates_from_lines([x for x in text.split("\n")])
+        self.assertEqual([(i["artist"], i["album"]) for i in found], [
+            ("Roc Marciano", "656"), ("RJD2 & Supastition", "According To..."), ("Juga-Naut", "Bootleg Boutique Mixtape")])
