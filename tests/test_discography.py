@@ -436,3 +436,35 @@ class LooksLikeASongTests(unittest.TestCase):   # fork v121
         self.assertEqual(_song_title("“Mo Bamba”"), "Mo Bamba")
         self.assertEqual(_song_title("Rake It Up ft. Nicki Minaj"), "Rake It Up")
         self.assertEqual(_song_title("Lose Yourself [with Eminem]"), "Lose Yourself")
+
+
+class V138SingleViaSpotifyTests(unittest.TestCase):
+    """v138: a single every other source misses is looked up on Spotify (spotDL) before it goes on the wishlist."""
+
+    def make(self, spotify_rows):
+        studio = LocalStudio()
+        d = studio.discography
+        d._galaxy_album = lambda name, title, expected=None: (None, "not found")
+        d._youtube_album = lambda *a, **k: None
+        d._youtube_song = lambda *a, **k: None
+        d._bandcamp_album = lambda *a, **k: "not found by artist or album search"
+        d._soundcloud_album = lambda *a, **k: None
+        d._step = lambda *a, **k: None
+        added = []
+        studio.spotify = type("S", (), {"songs": staticmethod(lambda q: spotify_rows)})()
+        studio.moresources = type("M", (), {
+            "add": lambda self, rows, query="": added.append(rows) or {"queued": 1, "held": 0},
+            "_spotify_note": staticmethod(lambda rows, result: "1 queued with Spotify's tags")})()
+        return d, added
+
+    def test_a_missed_single_is_found_through_spotify(self):
+        row = {"url": "https://youtu.be/x", "title": "FE!N", "artist": "Travis Scott", "album": "UTOPIA"}
+        d, added = self.make([row])
+        source, note = d._album("Travis Scott & Playboi Carti", "FE!N", "missing", None, None, expected=1)
+        self.assertEqual((source, added), ("Spotify", [[row]]))
+
+    def test_a_whole_album_is_not_searched_as_a_song(self):
+        d, added = self.make([{"url": "u", "title": "Yellow", "artist": "Coldplay"}])
+        source, note = d._album("Coldplay", "Yellow", "missing", None, None, expected=12)
+        self.assertIsNone(source)
+        self.assertEqual(added, [])

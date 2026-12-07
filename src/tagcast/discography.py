@@ -1136,6 +1136,14 @@ class Discography:
         if found:
             return found
         tried.append("SoundCloud · not on the artist's own account")
+        # 2c. v138: a single or feature that nothing above had: Spotify's own search through spotDL (the song, matched on
+        #     YouTube Music), the link you would otherwise have found on Google and pasted by hand
+        if expected == 1:
+            self._step(ctx, f"{title}: asking Spotify…")
+            found = self._spotify_song(name, title)
+            if found:
+                return found
+            tried.append("Spotify · no close match")
         # 3. Soulseek (whole albums only; a partly owned album would be fetched again)
         soulseek = getattr(self.studio, "soulseek", None)
         if soulseek is not None and soulseek.configured() and status != "partly" and "soulseek" not in self.skipped:
