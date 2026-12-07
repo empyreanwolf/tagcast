@@ -10,10 +10,17 @@ MARKERS = re.compile(r"(?i)\bvinyl\b|(?<![\d.])(?:7|10|12)\s?(?:[\"”″]|'')|(
 SIDES = re.compile(r"\S\s/\s\S")  # "Do You Believe / Tired Of Ballin": one record, two sides
 
 
+# fork v141: more releases that are not the artist's own downloadable music
+UNWANTED = re.compile(r"(?i)\bsampler\b|mash-?up|\bmega[\s-]?re?mix+\b|\bmega[\s-]?mix\b")
+REMIXED = re.compile(r"(?i)\((?:[^()]*\s)?(?:remix|mix|edit)\)")  # "(South Bronx Remix)", "(PD/MD Edit)"
+
+
 def is_vinyl(title, kind=""):
-    """A vinyl marker in the title, or an "A / B" title on a single or EP."""
+    """A vinyl marker in the title, an "A / B" title on a single or EP, a sampler or mashup, or a remixed single."""
     title = str(title or "")
-    if MARKERS.search(title):
+    if MARKERS.search(title) or UNWANTED.search(title):
+        return True
+    if str(kind or "").lower() in ("single", "ep") and REMIXED.search(title):
         return True
     return str(kind or "").lower() in ("single", "ep") and bool(SIDES.search(title))
 

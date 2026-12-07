@@ -31,7 +31,7 @@ from collections import Counter
 from . import activity, featured, vinyl
 from . import artist_match as match
 from .downloads import FEAT_BRACKET, album_key
-from .galaxy import FALLBACK_SOURCES, GalaxyBlocked, find_song, sim
+from .galaxy import FALLBACK_SOURCES, GalaxyBlocked, GalaxyError, find_song, sim
 from .library import LibraryError
 from .sources import PACING, Http, SourceError
 
@@ -1157,6 +1157,15 @@ class Discography:
                 found = self._youtube_song(name, strip_edition(title), "", tried)
                 if found:
                     return found
+            elif not expected:
+                # fork v141: size unknown and no album playlist: the artist may have it as one video (a mixtape, a single),
+                # titled with or without the colon / dash of Deezer's spelling
+                found = self._youtube_song(name, title, "", tried)
+                bare = re.sub(r"\s*[:\-–—]\s*", " ", title).strip()
+                if not found and bare != title:
+                    found = self._youtube_song(name, bare, "", tried)
+                if found:
+                    return found
             # 1. Galaxy: every way (album, then the title as a song, then the artist's songs)
             self._step(ctx, f"{title}: searching Galaxy…")
             source, note = self._galaxy_album(name, title, expected)
@@ -1400,6 +1409,9 @@ class Discography:
             _galaxy_block["until"] = time.time() + GALAXY_PAUSE
             log.warning("Galaxy blocked: %s", error)
             return None, str(error)
+        except GalaxyError as error:  # fork v141: a timeout or HTTP 503 is Galaxy being down, not the end of the search
+            log.warning("Galaxy unavailable: %s", error)
+            return None, str(error)
         return None, NOT_FOUND
 
     def _song(self, name, title, album, ctx, skip_galaxy=False, skip_youtube=False, exclude=()):
@@ -1462,6 +1474,9 @@ class Discography:
         except GalaxyBlocked as error:
             _galaxy_block["until"] = time.time() + GALAXY_PAUSE
             log.warning("Galaxy blocked: %s", error)
+            return None, str(error)
+        except GalaxyError as error:  # fork v141: a timeout or HTTP 503 is Galaxy being down, not the end of the search
+            log.warning("Galaxy unavailable: %s", error)
             return None, str(error)
         if not best:
             return None, NOT_FOUND

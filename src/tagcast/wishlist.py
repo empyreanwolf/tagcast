@@ -63,6 +63,10 @@ SPLIT = re.compile(r"\s+//?\s+")
 LOOKUPS_PER_CHECK = 40  # fork v110: at most this many fresh Discogs / Deezer look-ups in one "Check my library"
 
 
+TEMPORARY = re.compile(r"(?i)HTTP 5\d\d|timed out|gave up after|temporar|connection")  # fork v141
+SOON = 6 * 3600
+
+
 def split_titles(title):
     """fork v110: "The Ocean / No Image" -> ["The Ocean", "No Image"]; [] when the title is not a split release."""
     parts = [p for p in (x.strip() for x in SPLIT.split(match.clean(title))) if p]
@@ -415,8 +419,12 @@ class Wishlist:
         artist = item.get("search_artist") or item["artist"]
         title = item.get("search_title") or item["title"]
         names = [artist]
+        credited = ""
         if item["kind"] == "album" and not item.get("search_artist"):
             names += d.aliases(artist)
+            credited = d.credited_as(artist, title) or d.album_credit(match.main_artist(artist), title)  # fork v110/v141
+            if credited and match.match_key(credited) not in {match.match_key(n) for n in names}:
+                names.append(credited)  # fork v141: a release credited to someone else is searched under them too
         elif item["kind"] == "song" and not item.get("search_artist"):
             other = getattr(d, "song_credit", lambda *a: "")(artist, title)  # fork v140: a song on a shared release
             if other and match.match_key(other) != match.match_key(artist):
@@ -425,24 +433,28 @@ class Wishlist:
         for index, name in enumerate(names):
             # fork v105: an alias (index > 0, for an album) is only tried if its own Deezer
             # catalog backs it up - otherwise it's skipped, not searched under blind.
-            if index and item["kind"] == "album" and not d.alias_has_album(name, title):
+            if index and item["kind"] == "album" and name != credited and not d.alias_has_album(name, title):
                 continue
             artist_ctx = ctx.setdefault(name, {"bandcamp": None, "bandcamp_checked": False})
             if item["kind"] == "album":
-                source, note = d._album(name, title, item.get("status"), None, artist_ctx)
+                # fork v141: a wished-for single is one song (so YouTube's and Spotify's song search run), not an album playlist
+                source, note = d._album(name, title, item.get("status"), None, artist_ctx, expected=1 if item.get("release") == "single" else None)
             else:
                 source, note = d._song(name, title, item.get("album", ""), artist_ctx)
             if source:
                 if index:
-                    note = f"{note} (searched as “{name}”, " + ("the artist Deezer credits it to" if item["kind"] == "song" else "an alias on MusicBrainz") + ")"
+                    why = "the artist Deezer credits it to" if item["kind"] == "song" or name == credited else "an alias on MusicBrainz"
+                    note = f"{note} (searched as “{name}”, {why})"
                 break
         d._trail(item["kind"], artist, title, "wishlist retry", source, note)
         if source:
             self._done(item, source, note)
             return
         fields = {"tries": item.get("tries", 1) + 1, "last_try": time.time(), "note": note}
+        if TEMPORARY.search(str(note)):
+            # fork v141: a server that was down or slow is tried again in a few hours, not after days
+            fields["last_try"] = time.time() - max(0, self.state["every_days"] * 86400 - SOON)
         if item["kind"] == "album" and not item.get("search_artist"):
-            credited = d.credited_as(artist, title) or d.album_credit(match.main_artist(artist), title)  # fork v110: Deezer too
             if credited:
                 fields["suggest"] = credited
                 fields["note"] = f"{note} · MusicBrainz credits an album with this title to “{credited}”"

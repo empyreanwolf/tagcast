@@ -53,3 +53,23 @@ class OtherArtistTests(unittest.TestCase):
         view = (studio.wishlist.retry([item["id"]]), wait(studio.wishlist))[1]
         self.assertEqual(view["items"], [])
         self.assertIn("searched as “Apache”", view["found"][0]["note"])
+
+
+class V141UnwantedReleaseTests(unittest.TestCase):
+    def test_remix_mix_and_edit_singles_are_ignored(self):
+        for title in ["Jenny From The Block (South Bronx Remix)", "Props Over Here (PD/MD Edit)", "Props Over Here (Clean Edit)", "Hot (Radio Mix)"]:
+            self.assertTrue(vinyl.is_vinyl(title, "single"), title)
+
+    def test_a_remix_in_an_album_or_a_plain_single_stays(self):
+        self.assertFalse(vinyl.is_vinyl("Hot (Remixed Album)", "album"))
+        self.assertFalse(vinyl.is_vinyl("Props Over Here", "single"))
+        self.assertFalse(vinyl.is_vinyl("Remix Culture", "single"))
+
+    def test_samplers_and_mashups_are_ignored(self):
+        for title in ["Street Level Sampler", "Sampler", "No Coke Reloaded MEGAreMIXX (No Coke Reloaded Riddim)", "Beatnuts Mashup", "Mega Mix 2015"]:
+            self.assertTrue(vinyl.is_vinyl(title, "single"), title)
+            self.assertTrue(vinyl.is_vinyl(title, "album"), title)
+
+    def test_normal_titles_with_similar_words_stay(self):
+        for title in ["Samplers Delight", "Mixtape Vol 1", "Hot", "Mix It Up"]:
+            self.assertFalse(vinyl.is_vinyl(title, "single"), title)

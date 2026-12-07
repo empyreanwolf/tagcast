@@ -500,3 +500,80 @@ class V139AlbumViaSpotifyTests(V138SingleViaSpotifyTests):
         self.assertIsNone(source)
         self.assertEqual(added, [])
         self.assertIn("Spotify", note)
+
+
+class V141GalaxyTimeoutTests(unittest.TestCase):
+    """v141: a Galaxy timeout or 503 must not end the whole search: the other sources are still tried."""
+
+    def make(self):
+        from tagcast.galaxy import GalaxyError
+        studio = LocalStudio()
+
+        def boom(*args, **kwargs):
+            raise GalaxyError("GD Studio: Read timed out (gave up after 3 retries)")
+        studio.galaxy.api.search = boom
+        return studio.discography
+
+    def test_album_search_goes_on_after_a_galaxy_timeout(self):
+        d = self.make()
+        source, note = d._galaxy_album("the Beatnuts", "Ya Betta Believe It", None)
+        self.assertIsNone(source)
+        self.assertIn("timed out", note)
+
+    def test_song_search_goes_on_after_a_galaxy_timeout(self):
+        d = self.make()
+        source, note = d._galaxy_song("the Beatnuts", "Ya Betta Believe It")
+        self.assertIsNone(source)
+        self.assertIn("timed out", note)
+
+    def test_the_other_sources_still_run_when_galaxy_timed_out(self):
+        d = self.make()
+        steps = []
+        d._youtube_album = lambda *a, **k: None
+        d._bandcamp_album = lambda *a, **k: steps.append("bandcamp") or "not found"
+        d._soundcloud_album = lambda *a, **k: steps.append("soundcloud")
+        d._spotify_album = lambda *a, **k: steps.append("spotify")
+        d._step = lambda *a, **k: None
+        source, note = d._album("the Beatnuts", "Ya Betta Believe It", "missing", None, {}, expected=12)
+        self.assertEqual(steps, ["bandcamp", "soundcloud", "spotify"])
+        self.assertIn("timed out", note)
+
+
+class V141YouTubeVideoFallbackTests(unittest.TestCase):
+    def make(self):
+        studio = LocalStudio()
+        d = studio.discography
+        d._step = lambda *a, **k: None
+        d._galaxy_album = lambda *a, **k: (None, "Not found")
+        d._bandcamp_album = lambda *a, **k: "not found"
+        d._soundcloud_album = lambda *a, **k: None
+        d._spotify_album = lambda *a, **k: None
+        d._youtube_album = lambda *a, **k: None
+        d.studio.soulseek = None
+        return d
+
+    def test_a_release_without_an_album_playlist_is_tried_as_one_video(self):
+        d = self.make()
+        seen = []
+        d._youtube_song = lambda name, title, album="", why=None, exclude=(): seen.append(title) or ("YouTube", "added")
+        result = d._album("the Beatnuts", "U.F.O. Files: Rare & Unreleased Joints", None, None, {}, expected=None)
+        self.assertEqual(result, ("YouTube", "added"))
+        self.assertEqual(seen[0], "U.F.O. Files: Rare & Unreleased Joints")
+
+    def test_the_title_is_tried_again_without_its_punctuation(self):
+        d = self.make()
+        seen = []
+        def song(name, title, album="", why=None, exclude=()):
+            seen.append(title)
+            return ("YouTube", "added") if ":" not in title else None
+        d._youtube_song = song
+        result = d._album("the Beatnuts", "U.F.O. Files: Rare & Unreleased Joints", None, None, {}, expected=None)
+        self.assertEqual(result, ("YouTube", "added"))
+        self.assertEqual(seen[-1], "U.F.O. Files Rare & Unreleased Joints")
+
+    def test_a_release_with_known_tracks_is_not_searched_as_one_video(self):
+        d = self.make()
+        d._youtube_song = lambda *a, **k: self.fail("should not search a song")
+        d._spotify_album = lambda *a, **k: None
+        result = d._album("the Beatnuts", "Street Level", None, None, {}, expected=12)
+        self.assertIsNone(result[0])

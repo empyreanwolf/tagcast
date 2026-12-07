@@ -204,3 +204,54 @@ class V91SearchAsTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class V141SingleRetryTests(unittest.TestCase):
+    def test_a_single_wish_is_retried_as_a_one_song_release(self):
+        studio = LocalStudio()
+        studio.discography.aliases = lambda name: []
+        studio.discography.credited_as = lambda name, title: ""
+        seen = []
+        studio.discography._album = lambda name, title, status, deezer_id, ctx, expected=None: seen.append(expected) or (None, "Not found")
+        item = studio.wishlist.add("album", "the Beatnuts", "Ya Betta Believe It", release="single")
+        studio.wishlist.retry([item["id"]])
+        wait(studio.wishlist)
+        self.assertEqual(seen, [1])
+
+
+class V141CreditedReleaseTests(unittest.TestCase):
+    def setUp(self):
+        self.studio = LocalStudio()
+        self.d = self.studio.discography
+        self.d.aliases = lambda name: []
+        self.seen = []
+        def album(name, title, status, deezer_id, ctx, expected=None):
+            self.seen.append(name)
+            return (None, "Not found")
+        self.d._album = album
+
+    def test_a_release_is_also_searched_under_the_artist_it_is_credited_to(self):
+        self.d.credited_as = lambda name, title: "Apollo 440"
+        self.d.album_credit = lambda name, title: ""
+        item = self.studio.wishlist.add("album", "the Beatnuts", "Dude Descending A Staircase")
+        self.studio.wishlist.retry([item["id"]])
+        wait(self.studio.wishlist)
+        self.assertEqual(self.seen, ["the Beatnuts", "Apollo 440"])
+
+    def test_a_temporary_server_error_is_retried_within_hours_not_days(self):
+        self.d.credited_as = lambda name, title: ""
+        self.d.album_credit = lambda name, title: ""
+        self.d._album = lambda *a, **k: (None, "GD Studio: HTTP 503 (gave up after 3 retries)")
+        item = self.studio.wishlist.add("album", "the Beatnuts", "Hot")
+        self.studio.wishlist.retry([item["id"]])
+        view = (wait(self.studio.wishlist))
+        row = view["items"][0]
+        self.assertLess(row["next_try"] - time.time(), 7 * 3600)
+
+    def test_a_plain_not_found_still_waits_the_normal_days(self):
+        self.d.credited_as = lambda name, title: ""
+        self.d.album_credit = lambda name, title: ""
+        item = self.studio.wishlist.add("album", "the Beatnuts", "Hot")
+        self.studio.wishlist.retry([item["id"]])
+        row = wait(self.studio.wishlist)["items"][0]
+        self.assertGreater(row["next_try"] - time.time(), 2 * 86400)
