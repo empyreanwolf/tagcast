@@ -16,6 +16,7 @@ import time
 from pathlib import Path
 
 from . import artist_match as match
+from . import vinyl
 from . import featured
 from .downloads import album_key, artist_keys, song_key
 from .galaxy import find_existing_by_title, safe_name
@@ -107,6 +108,7 @@ class Wishlist:
         for item in self.state["items"]:  # fork v110: keys follow the looser title matching; drop doubles that now collide
             item["key"] = self._key(item.get("kind", "song"), item.get("artist", ""), item.get("title", ""))
         self.state["items"] = [i for i in self.state["items"] if not (i["key"] in seen or seen.add(i["key"]))]
+        self.drop_vinyl()
         if scheduler:
             threading.Thread(target=self._schedule, name="wishlist", daemon=True).start()
 
@@ -127,6 +129,8 @@ class Wishlist:
         artist, title = match.clean(artist), match.clean(title)
         if not artist or not title:
             raise LibraryError("A wish needs an artist and a title.")
+        if vinyl.is_vinyl(title, release if kind != "song" else "") or (kind == "song" and vinyl.is_vinyl(album, release or "single")):
+            raise LibraryError("Vinyl releases are left out.")  # fork v140
         key = self._key(kind, artist, title)
         with self.lock:
             for item in self.state["items"]:
@@ -143,6 +147,21 @@ class Wishlist:
             del self.state["items"][MAX_ITEMS:]
         self._persist()
         return item
+
+    def drop_vinyl(self):
+        """fork v140: wishes that are vinyl pressings (12" mixes, "A / B" singles) are not worth searching for."""
+        with self.lock:
+            kept = [i for i in self.state["items"]
+                    if not (vinyl.is_vinyl(i.get("title"), "" if i.get("kind") == "song" else i.get("release"))
+                            or (i.get("kind") == "song" and vinyl.is_vinyl(i.get("album"), i.get("release") or "single")))]
+            gone = len(self.state["items"]) - len(kept)
+            self.state["items"] = kept
+        if gone:
+            try:
+                self._persist()
+            except Exception:
+                pass
+        return gone
 
     def remove(self, ids):
         wanted = set(map(str, ids or []))
@@ -398,6 +417,10 @@ class Wishlist:
         names = [artist]
         if item["kind"] == "album" and not item.get("search_artist"):
             names += d.aliases(artist)
+        elif item["kind"] == "song" and not item.get("search_artist"):
+            other = getattr(d, "song_credit", lambda *a: "")(artist, title)  # fork v140: a song on a shared release
+            if other and match.match_key(other) != match.match_key(artist):
+                names.append(other)
         source = note = None
         for index, name in enumerate(names):
             # fork v105: an alias (index > 0, for an album) is only tried if its own Deezer
@@ -411,7 +434,7 @@ class Wishlist:
                 source, note = d._song(name, title, item.get("album", ""), artist_ctx)
             if source:
                 if index:
-                    note = f"{note} (searched as “{name}”, an alias on MusicBrainz)"
+                    note = f"{note} (searched as “{name}”, " + ("the artist Deezer credits it to" if item["kind"] == "song" else "an alias on MusicBrainz") + ")"
                 break
         d._trail(item["kind"], artist, title, "wishlist retry", source, note)
         if source:

@@ -643,7 +643,10 @@ def find_song(api, sources, artist, title, deep=False):
     simple = plain_title(title)
     folded = fold(artist)
     queries = []
-    for q in (f"{artist} {title}", f"{artist} {simple}", f"{folded} {simple}" if folded != norm(artist) else "", simple):
+    from .vinyl import unbang  # fork v140: "B!tch" is searched as "Bitch" too
+    fixed = unbang(simple)
+    for q in (f"{artist} {title}", f"{artist} {simple}", f"{artist} {fixed}" if fixed != simple else "",
+              f"{folded} {simple}" if folded != norm(artist) else "", simple, fixed if fixed != simple else ""):
         if q and q.strip() and q not in queries:
             queries.append(q)
     count = ALBUM_COUNT if deep else SEARCH_COUNT

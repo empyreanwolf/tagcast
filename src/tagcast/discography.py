@@ -28,7 +28,7 @@ import threading
 import time
 from collections import Counter
 
-from . import activity, featured
+from . import activity, featured, vinyl
 from . import artist_match as match
 from .downloads import FEAT_BRACKET, album_key
 from .galaxy import FALLBACK_SOURCES, GalaxyBlocked, find_song, sim
@@ -404,6 +404,7 @@ class Discography:
         self._add_discogs(data, refresh)
         if musicbrainz:
             self._add_musicbrainz(data)
+        self._drop_vinyl(data)
         self._check_feat_title(data)
         self._check_guest_only(data)
         self._statuses(data)
@@ -412,6 +413,14 @@ class Discography:
         data["counts"] = dict(Counter(r["status"] for r in data["releases"]))
         data["chinese"] = chinese_name(name)
         return data
+
+    @staticmethod
+    def _drop_vinyl(data):
+        """fork v140: 7"/12" singles and their "A / B" sides are records, not downloads: leave them out of the list."""
+        kept = [r for r in data["releases"] if not vinyl.is_vinyl(r.get("title"), r.get("type"))]
+        if len(kept) != len(data["releases"]):
+            data["notes"].append(f"{len(data['releases']) - len(kept)} vinyl release(s) left out")
+            data["releases"] = kept
 
     def _discogs_token(self):
         try:
@@ -1292,6 +1301,28 @@ class Discography:
         self.cache[key] = {"when": time.time(), "data": {"titles": titles, "release": release}}
         self._save_cache()
         return titles, release
+
+    def song_credit(self, name, title):
+        """fork v140: the one other artist Deezer credits a song with this exact title to (a song on a shared single is listed
+        under both artists, but only one of them made it: "Gangsta Bitch" is Apache's, not the Beatnuts'). "" when unsure."""
+        key = f"songcredit|{match.match_key(name)}|{release_key(title)}"
+        hit = self.cache.get(key)
+        if hit and hit.get("when", 0) > time.time() - 30 * 86400:
+            return hit["data"]
+        try:
+            rows = (self.http.json(f"{DEEZER}/search/track", {"q": f'track:"{vinyl.unbang(title)}"', "limit": 25}) or {}).get("data") or []
+        except SourceError:
+            return ""
+        want, wanted = release_key(vinyl.unbang(title)), match.match_key(name)
+        credited = {}
+        for row in rows:
+            if release_key(vinyl.unbang(row.get("title") or row.get("title_short") or "")) == want:
+                artist = match.clean((row.get("artist") or {}).get("name"))
+                if artist:
+                    credited[match.match_key(artist)] = artist
+        answer = next(iter(credited.values())) if len(credited) == 1 and wanted not in credited else ""
+        self.cache[key] = {"when": time.time(), "data": answer}
+        return answer
 
     def credited_as(self, name, title):
         """Fork v91: a different artist name MusicBrainz credits an album with this exact title to, when there is
