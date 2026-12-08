@@ -210,6 +210,13 @@ class MoreSources(YtdlpWorker):
         self._link_lock = threading.Lock()
         super().__init__(studio, None)
 
+    def _cookie_opts(self):
+        """fork v145: the YouTube cookies set under Settings -> YouTube also apply here (reading a video, and the
+        downloads of this worker). Before, only the YouTube page's own worker used them, so an age-restricted
+        link from More sources or a Spotify match still said "Sign in to confirm your age"."""
+        youtube = getattr(self.studio, "youtube", None)
+        return youtube._cookie_opts() if youtube is not None else {}
+
     def process(self, job):
         if (job.get("payload") or {}).get("chapters"):  # fork v105: a full-album video to split
             self._process_split(job)

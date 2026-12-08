@@ -44,6 +44,12 @@ class MoreTests(unittest.TestCase):
         studio.moresources.ensure_worker = lambda: None
         return studio
 
+    def test_v145_more_sources_uses_the_youtube_cookies_setting(self):
+        studio = self.make()
+        self.assertEqual(studio.moresources._cookie_opts(), {})  # nothing set: nothing sent
+        studio.youtube = type("Y", (), {"_cookie_opts": lambda self: {"cookiefile": "C:\\c\\cookies.txt"}})()
+        self.assertEqual(studio.moresources._cookie_opts(), {"cookiefile": "C:\\c\\cookies.txt"})
+
     def test_search_lists_rows_with_library_status(self):
         studio = self.make(search=lambda q: [entry("Jay - Brand New Track"), {"title": "", "webpage_url": ""}])
         out = studio.moresources.search("jay")["results"]
