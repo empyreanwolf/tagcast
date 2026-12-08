@@ -308,6 +308,7 @@ document.addEventListener("click", event => {
   const kind = event.target.closest("[data-browse-kind]");
   if (kind) { showBrowse(kind.dataset.browseKind, kind.dataset.browseKey ?? null, {label: kind.dataset.browseLabel}); return; }
   const group = event.target.closest("[data-browse-key]");
+  if (group && browseView.kind === "track-artists") { openTrackArtist(group.dataset.browseKey, group.dataset.browseLabel); return; }  // fork v142
   if (group) { showBrowse(browseView.kind, group.dataset.browseKey, {label: group.dataset.browseLabel}); return; }
   const page = event.target.closest("[data-browse-page]");
   if (page && !browseView.loading) { browseView.page = Math.max(0, browseView.page + Number(page.dataset.browsePage)); refreshBrowseList(); window.scrollTo?.({top: 0}); }

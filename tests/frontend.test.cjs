@@ -9593,6 +9593,39 @@ test('fork v33: an album artist page lists every track of the artist on a Tracks
   assert.equal(p.nodes.get('#albums').hidden, false);
 });
 
+test('fork v142: an album artist page also shows the albums the artist is featured on, in a section and on a tab', async () => {
+  const p = page({storage: {"tagcast-artist-tab": "albums"}}); await settle();
+  const artist = p.run('albumArtistEntries(state.albums[0])[0].name');
+  const guest = p.json(`(() => { const other = [...state.details.values()].find(a => !albumHasArtist(a, ${JSON.stringify(artist)}) && a.tracks.length >= 2);
+    other.tracks[0].performers = [{id: "9001", name: ${JSON.stringify(artist)}}]; return {id: String(other.id), name: other.name, song: other.tracks[0].title, rest: other.tracks[1].title}; })()`);
+  p.run(`setArtist(${JSON.stringify(artist)})`); await settle(); await settle();
+  assert.match(p.nodes.get('#artist-featured-inline').innerHTML, /data-artist-featured-load/);  // nothing is read until asked
+  p.run('loadArtistFeatured()'); await settle(); await settle();
+  assert.match(p.nodes.get('#artist-featured-inline').innerHTML, new RegExp(guest.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  assert.match(p.nodes.get('#artist-featured-inline').innerHTML, /Featured on/);
+  assert.equal(p.nodes.get('#artist-featured-inline').hidden, false);
+  assert.match(readFileSync(path.join(staticDir, 'index.html'), 'utf8'), /data-artist-tab="featured">Featured on</);
+  p.run('artistTracks.tab = "featured"; renderArtistTabs()'); await settle();
+  assert.equal(p.nodes.get('#artist-featured').hidden, false);
+  assert.equal(p.nodes.get('#albums').hidden, true);
+  assert.equal(p.nodes.get('#artist-featured-inline').hidden, true);
+  assert.match(p.nodes.get('#artist-featured').innerHTML, new RegExp(guest.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  p.run('artistTracks.tab = "tracks"; renderArtistTabs()'); await settle(); await settle();
+  const html = p.nodes.get('#artist-tracks').innerHTML;
+  assert.ok(html.includes(guest.song), 'the featured song is listed');
+    assert.ok(!p.json(`artistTracks.rows.map(r => r.track.title)`).includes(guest.rest), 'the other songs of that album are not');
+});
+
+test('fork v142: a track artist who is also an album artist opens the same profile page', async () => {
+  const p = page(); await settle();
+  const artist = p.run('albumArtistEntries(state.albums[0])[0].name');
+  p.run(`openTrackArtist("9001", ${JSON.stringify(artist)})`); await settle();
+  assert.equal(p.run('state.artist'), artist);
+  assert.equal(p.run('state.screen'), 'albums');
+  p.run('openTrackArtist("9002", "Someone Only Featured")'); await settle();
+  assert.equal(p.run('state.screen'), 'browse');
+});
+
 test('fork v33: two albums by one artist merge through the review dialog, by drag or selection', async () => {
   const p = livePage(); await settle();
   const artist = p.run(`(() => { const counts = new Map(); for (const a of albumShelf()) counts.set(a.artist, (counts.get(a.artist) || 0) + 1);

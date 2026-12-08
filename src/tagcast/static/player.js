@@ -773,7 +773,7 @@ $("#player-artist").addEventListener("click", () => {
 });
 $("#player-track-artist").addEventListener("click", () => {
   const track = player.queue[player.index];
-  if (track) showBrowse("track-artists", String(track.artistId ?? `name:${track.artist}`));
+  if (track) openTrackArtist(String(track.artistId ?? `name:${track.artist}`), track.artist);  // fork v142
 });
 $("#player-album").addEventListener("click", () => {
   if (player.album) return openAlbum(player.album.id, player.queue[player.index]?.id);
@@ -793,7 +793,7 @@ document.addEventListener("click", event => {
   if (queued) { openQueueActions(queued); return; }
   if (!event.target.closest("#queue-action-menu")) closeQueueActions();
   const performerLink = event.target.closest("[data-performer-id]");
-  if (performerLink) return showBrowse("track-artists", performerLink.dataset.performerId);
+  if (performerLink) return openTrackArtist(performerLink.dataset.performerId, performerLink.textContent.trim());  // fork v142
   const remove = event.target.closest("[data-queue-remove]");
   if (remove) {
     if (!remove.disabled && remove.isConnected) removeQueueEntry(Number(remove.dataset.queueRemove), Number(remove.dataset.queueRevision));

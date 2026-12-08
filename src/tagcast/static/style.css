@@ -1437,3 +1437,4 @@ ul.dl-failed>li{border:1px solid #d9a39c;border-radius:8px;padding:10px 12px;mar
 .cover-fix-choices { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 10px; }
 .cover-fix-choice { width: 140px; margin: 0; font-size: 0.85rem; }
 .cover-fix-choice img { width: 120px; height: 120px; object-fit: cover; border-radius: 6px; display: block; margin-bottom: 4px; }
+.artist-featured{margin:26px 0 8px}.artist-featured .featured-heading{font-size:calc(18px*var(--ts));margin:0 0 12px}.artist-featured .featured-heading .muted{font-size:calc(13px*var(--ts));font-weight:400;margin-left:6px}

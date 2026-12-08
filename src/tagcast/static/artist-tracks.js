@@ -1,6 +1,6 @@
 "use strict";
 
-// Album artist page: Albums | Tracks (fork v33). Like iBroadcast's own artist page, the
+// Album artist page: Albums | Tracks | Featured on (fork v33, v142). Like iBroadcast's own artist page, the
 // Tracks tab lists every song on this artist's albums in one table, so nothing needs
 // opening album by album. Its tracks come from the same album details the album page uses.
 
@@ -19,6 +19,79 @@ const artistTrackSorts = {
   oldest: (a, b) => (Number(a.track.year || a.album.year) || 9999) - (Number(b.track.year || b.album.year) || 9999) || artistTrackSorts.album(a, b),
 };
 
+
+// fork v142: one profile for the whole artist. "Featured on" = albums that are not this artist's own but hold at least one
+// song they perform. Live libraries ask the same /api/browse the Track artists page used (exact name match), local ones read the
+// loaded album details.
+const artistFeatured = {artist: null, details: null, ids: new Set(), loading: false, error: "", request: 0, showAll: false};
+const FEATURED_INLINE = 24;
+
+const trackIsBy = (track, name) => (track.performers || []).some(p => p.name === name) || track.artist === name;
+
+async function featuredAlbumIds(name) {
+  if (!live()) {
+    return [...state.details.values()].filter(a => (a.tracks || []).some(t => trackIsBy(t, name))).map(a => String(a.id));
+  }
+  const want = foldText(name), found = await api(`/api/browse?${new URLSearchParams({kind: "track-artists", q: name, offset: "0", limit: "50", sort: "az"})}`);
+  const keys = (found.groups || []).filter(g => foldText(g.label) === want).map(g => g.key);
+  const ids = new Set();
+  for (const key of keys) {
+    const data = await api(`/api/browse?${new URLSearchParams({kind: "track-artists", key})}`);
+    for (const id of data.album_ids || []) ids.add(String(id));
+  }
+  return [...ids];
+}
+
+function featuredAlbums() {
+  if (!artistFeatured.ids.size || artistFeatured.artist !== state.artist) return [];
+  return albumShelf().filter(a => !albumHasArtist(a, state.artist) && itemIds(a).some(id => artistFeatured.ids.has(String(id))))
+    .sort((a, b) => foldText(a.name).localeCompare(foldText(b.name)));
+}
+
+const artistFeaturedLoaded = () => artistFeatured.artist === state.artist && artistFeatured.details === state.details && !artistFeatured.loading && !artistFeatured.error;
+
+// Loaded on demand (the Featured on tab, the button under the albums, or the Tracks tab): opening an artist stays free of extra reads.
+async function loadArtistFeatured() {
+  const request = ++artistFeatured.request, details = state.details, artist = state.artist;
+  Object.assign(artistFeatured, {artist, details, ids: new Set(), loading: true, error: "", showAll: false});
+  renderArtistFeatured();
+  try {
+    const ids = await featuredAlbumIds(artist);
+    if (request !== artistFeatured.request) return;
+    artistFeatured.ids = new Set(ids);
+  } catch (error) {
+    if (request === artistFeatured.request) artistFeatured.error = error.message;
+  } finally {
+    if (request === artistFeatured.request) { artistFeatured.loading = false; renderArtistFeatured(); }
+  }
+}
+
+function renderArtistFeatured() {
+  const albums = featuredAlbums(), onArtist = Boolean(state.artist) && (!state.screen || state.screen === "albums");
+  const tabButton = $("#artist-tabs")?.querySelector?.('[data-artist-tab="featured"]');
+  if (tabButton) tabButton.textContent = artistFeatured.loading || !albums.length ? "Featured on" : `Featured on (${albums.length.toLocaleString("en")})`;
+  const tab = artistTracks.tab === "featured", inline = $("#artist-featured-inline"), full = $("#artist-featured");
+  const cards = list => `<div class="album-grid">${list.map(browseAlbumCard).join("")}</div>`;
+  const note = artistFeatured.loading ? '<div class="empty"><span class="spinner"></span>Finding albums this artist is featured on…</div>'
+    : artistFeatured.error ? `<p class="error-box" role="alert">${escapeHtml(artistFeatured.error)}</p>` : "";
+  const loaded = artistFeaturedLoaded();
+  inline.hidden = !onArtist || tab || (loaded && !albums.length);
+  full.hidden = !onArtist || !tab;
+  if (!inline.hidden && !loaded && !artistFeatured.loading) {
+    inline.innerHTML = '<h2 class="featured-heading">Featured on</h2><p><button type="button" class="button" data-artist-featured-load>Show albums this artist is featured on</button></p>';
+  } else if (!inline.hidden && artistFeatured.loading) {
+    inline.innerHTML = '<h2 class="featured-heading">Featured on</h2>' + note;
+  } else if (!inline.hidden) {
+    const shown = artistFeatured.showAll ? albums : albums.slice(0, FEATURED_INLINE);
+    inline.innerHTML = `<h2 class="featured-heading">Featured on <span class="muted">${albums.length.toLocaleString("en")} ${albums.length === 1 ? "album" : "albums"}</span></h2>${cards(shown)}`
+      + (albums.length > shown.length ? `<p><button type="button" class="button" data-artist-featured-all>Show all ${albums.length.toLocaleString("en")}</button></p>` : "");
+  }
+  if (!full.hidden) {
+    full.innerHTML = note || (albums.length ? `<p class="muted" role="status">${albums.length.toLocaleString("en")} ${albums.length === 1 ? "album" : "albums"} where this artist appears on a song but is not the album artist.</p>${cards(albums)}`
+      : '<div class="empty">No other albums feature this artist.</div>');
+  }
+}
+
 // The albums the artist page shows, before its filters: every disc of each.
 function artistTrackAlbumIds() {
   return albumShelf().filter(a => albumHasArtist(a, state.artist)).flatMap(itemIds);
@@ -30,10 +103,16 @@ async function loadArtistTracks() {
   Object.assign(artistTracks, {artist, details, rows: [], loading: true, error: ""});
   renderArtistTracks();
   try {
-    const albums = await albumDetails(artistTrackAlbumIds());
+    if (!artistFeaturedLoaded() && !artistFeatured.loading) await loadArtistFeatured();
+    else while (artistFeatured.loading) await new Promise(r => setTimeout(r, 25));
+    if (request !== artistTracks.request) return;
+    const own = new Set(artistTrackAlbumIds().map(String));
+    const guest = featuredAlbums().flatMap(itemIds).map(String).filter(id => !own.has(id));  // fork v142: songs they guest on
+    const albums = await albumDetails([...own, ...guest]);
     if (request !== artistTracks.request) return;
     const seen = new Set();
-    artistTracks.rows = albums.flatMap(album => (album.tracks || []).filter(t => !seen.has(String(t.id)) && seen.add(String(t.id)))
+    artistTracks.rows = albums.flatMap(album => (album.tracks || [])
+      .filter(t => (own.has(String(album.id)) || trackIsBy(t, artist)) && !seen.has(String(t.id)) && seen.add(String(t.id)))
       .map(track => ({album, track})));
   } catch (error) {
     if (request === artistTracks.request) artistTracks.error = error.message;
@@ -51,14 +130,17 @@ function visibleArtistTracks() {
 // Tabs show on an album artist's page only; Tracks hides the album grid and its controls.
 function renderArtistTabs() {
   const tabs = $("#artist-tabs"), onArtist = Boolean(state.artist) && (!state.screen || state.screen === "albums");
-  const tracks = onArtist && artistTracks.tab === "tracks";
+  const mode = artistTracks.tab === "tracks" ? "tracks" : artistTracks.tab === "featured" ? "featured" : "albums";
+  const tracks = onArtist && mode === "tracks", featured = onArtist && mode === "featured";
   tabs.hidden = !onArtist;
   for (const button of tabs.querySelectorAll?.("[data-artist-tab]") || []) {
-    const selected = button.dataset.artistTab === (tracks ? "tracks" : "albums");
+    const selected = button.dataset.artistTab === (tracks ? "tracks" : featured ? "featured" : "albums");
     button.setAttribute("aria-selected", String(selected)); button.setAttribute("aria-pressed", String(selected));
   }
-  for (const id of ["#albums-toolbar", "#release-kinds", "#albums-results-line", "#albums", "#pagination"]) { const el = $(id); if (el) el.hidden = tracks; }
+  for (const id of ["#albums-toolbar", "#release-kinds", "#albums-results-line", "#albums", "#pagination"]) { const el = $(id); if (el) el.hidden = tracks || featured; }
   $("#artist-tracks").hidden = !tracks;
+  if (featured && !artistFeaturedLoaded() && !artistFeatured.loading && !artistFeatured.error) loadArtistFeatured();
+  else renderArtistFeatured();
   if (!tracks) return;
   if (artistTracks.artist !== state.artist || artistTracks.details !== state.details) loadArtistTracks();
   else renderArtistTracks();
@@ -112,12 +194,15 @@ function playArtistTracks(startId = null, shuffle = false) {
 document.addEventListener("click", event => {
   const tab = event.target.closest("[data-artist-tab]");
   if (tab) {
-    artistTracks.tab = tab.dataset.artistTab === "tracks" ? "tracks" : "albums";
+    artistTracks.tab = ["tracks", "featured"].includes(tab.dataset.artistTab) ? tab.dataset.artistTab : "albums";
     if (artistTracks.error) artistTracks.details = null;  // a failed load is tried again
-    try { localStorage.setItem("tagcast-artist-tab", artistTracks.tab); } catch { /* private window */ }
+    if (artistFeatured.error) artistFeatured.details = null;
+    try { localStorage.setItem("tagcast-artist-tab", artistTracks.tab === "tracks" ? "tracks" : "albums"); } catch { /* private window */ }
     renderArtistTabs();
     return;
   }
+  if (event.target.closest("[data-artist-featured-load]")) { loadArtistFeatured(); return; }
+  if (event.target.closest("[data-artist-featured-all]")) { artistFeatured.showAll = true; renderArtistFeatured(); return; }
   const play = event.target.closest("[data-artist-track-play]");
   if (play) { playArtistTracks(play.dataset.artistTrackPlay); return; }
   if (event.target.closest("[data-artist-tracks-play]")) { playArtistTracks(); return; }
@@ -135,3 +220,9 @@ document.addEventListener("change", event => {
   artistTracks.sort = event.target.value in artistTrackSorts ? event.target.value : "album";
   renderArtistTracks();
 });
+
+// fork v142: a track artist who is also an album artist opens the one artist profile; others keep the Track artists page.
+function openTrackArtist(key, name) {
+  if (name && state.albums.some(a => albumHasArtist(a, name))) { setArtist(name); window.scrollTo?.({top: 0}); return; }
+  showBrowse("track-artists", key, name ? {label: name} : undefined);
+}
