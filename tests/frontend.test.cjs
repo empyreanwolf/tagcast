@@ -12614,3 +12614,12 @@ test("fork v144: Found via names the list on the artist page, groups the lists o
   p.run("applyFoundVia([])");
   assert.equal(p.nodes.get("#show-found-via").hidden, true, "no lists, no sidebar item");
 });
+
+test("fork v146: Settings says when a cookies.txt was found by itself, and where to leave one when none is set", async () => {
+  const p = page(); await settle();
+  const base = 'enabled:true, installed:true, version:"2026.1.1", cookies_browser:"", cookies_file:"", browsers:["firefox"], updating:false, update_note:""';
+  p.run(`youtubeView.status = {${base}, cookies_ok:true, cookies_auto:"C:\\\\Tagcast\\\\cookies.txt"}`);
+  assert.match(p.run("youtubeSettingsHtml()"), /Using the cookies\.txt Tagcast found at C:\\Tagcast\\cookies\.txt/);
+  p.run(`youtubeView.status = {${base}, cookies_ok:false, cookies_auto:""}`);
+  assert.match(p.run("youtubeSettingsHtml()"), /No cookies set\. Or leave a cookies\.txt in the Tagcast folder/);
+});

@@ -67,7 +67,7 @@ function youtubeSettingsHtml() {
     <p class="muted">Age-restricted videos need a signed-in YouTube. Without it, Tagcast tries another upload, then Galaxy, Bandcamp and Soulseek. To download them from YouTube, use your browser's sign-in (Firefox or Edge work best on Windows; Chrome often blocks it) or a <code>cookies.txt</code> file.</p>
     <div class="dl-actions"><label>Sign-in from <select data-youtube-cookies="browser"><option value="">none</option>${browsers.map(b => `<option value="${escapeHtml(b)}" ${st.cookies_browser === b ? "selected" : ""}>${escapeHtml(b)}</option>`).join("")}</select></label>
       <label>or cookies.txt <input class="dl-path" data-youtube-cookies="file" maxlength="500" placeholder="C:\\path\\cookies.txt" value="${escapeHtml(st.cookies_file || "")}"></label>
-      <span class="muted">${st.cookies_ok ? "Cookies are used for YouTube downloads." : "No cookies set."}</span></div>`;
+      <span class="muted">${st.cookies_ok ? (st.cookies_file ? "Cookies are used for YouTube downloads." : st.cookies_auto ? `Using the cookies.txt Tagcast found at ${escapeHtml(st.cookies_auto)}.` : "Cookies are used for YouTube downloads.") : "No cookies set. Or leave a cookies.txt in the Tagcast folder: it is picked up by itself."}</span></div>`;
 }
 
 document.addEventListener("click", async event => {

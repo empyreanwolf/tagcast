@@ -593,11 +593,30 @@ class YouTube(YtdlpWorker):
         self._update_lock = threading.Lock()
         super().__init__(studio, None)
 
+    cookie_dirs = None  # fork v146: where a cookies.txt is looked for by itself (tests set their own)
+
+    def auto_cookies_file(self):
+        """fork v146: a ``cookies.txt`` left in Tagcast's settings folder (~/.tagcast), the Tagcast folder or the folder
+        it was started from is used without any setting. An empty file does not count."""
+        dirs = self.cookie_dirs if self.cookie_dirs is not None else [Path.home() / ".tagcast", Path(__file__).resolve().parents[2], Path.cwd()]
+        for folder in dirs:
+            candidate = Path(folder) / "cookies.txt"
+            try:
+                if candidate.is_file() and candidate.stat().st_size > 0:
+                    return str(candidate)
+            except OSError:
+                continue
+        return ""
+
     def _cookie_opts(self):
+        """Order: the path set in Settings, then a cookies.txt found by itself (v146), then the browser."""
         file = str(self.state.get("cookies_file") or "")
         browser = str(self.state.get("cookies_browser") or "")
         if file and os.path.isfile(file):
             return {"cookiefile": file}
+        auto = self.auto_cookies_file()
+        if auto:
+            return {"cookiefile": auto}
         if browser in COOKIE_BROWSERS:
             return {"cookiesfrombrowser": (browser,)}
         return {}
@@ -644,7 +663,7 @@ class YouTube(YtdlpWorker):
         return {"enabled": bool(self.state.get("enabled")), "installed": self.installed(), "version": self.version(),
                 "cookies_browser": str(self.state.get("cookies_browser") or ""),
                 "cookies_file": str(self.state.get("cookies_file") or ""),
-                "cookies_ok": bool(self._cookie_opts()), "browsers": list(COOKIE_BROWSERS),
+                "cookies_ok": bool(self._cookie_opts()), "cookies_auto": self.auto_cookies_file(), "browsers": list(COOKIE_BROWSERS),
                 "spotsaver": bool(self.state.get("spotsaver", True)),
                 "split_timing": "youtube" if self.state.get("split_timing") == "youtube" else "tracklist",  # fork v131
                 "updating": self.updating, "update_note": self.update_note}

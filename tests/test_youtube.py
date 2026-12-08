@@ -346,6 +346,28 @@ class V91Tests(unittest.TestCase):
         self.assertEqual((len(titles), result["skipped_long"]), (4, 1))
         self.assertNotIn("Unreleased", titles)
 
+    def test_v146_a_cookies_txt_next_to_tagcast_is_picked_up_by_itself(self):
+        import tempfile, pathlib
+        studio = self.yt(lambda q, playlists=False: [])
+        yt = studio.youtube
+        with tempfile.TemporaryDirectory() as empty, tempfile.TemporaryDirectory() as home, tempfile.TemporaryDirectory() as other:
+            yt.cookie_dirs = [pathlib.Path(home), pathlib.Path(other)]
+            self.assertEqual((yt._cookie_opts(), yt.settings_view()["cookies_auto"]), ({}, ""))
+            (pathlib.Path(other) / "cookies.txt").write_text("")  # an empty file is not cookies
+            self.assertEqual(yt._cookie_opts(), {})
+            (pathlib.Path(other) / "cookies.txt").write_text("# Netscape HTTP Cookie File\n")
+            self.assertEqual(yt._cookie_opts(), {"cookiefile": str(pathlib.Path(other) / "cookies.txt")})
+            view = yt.settings_view()
+            self.assertEqual((view["cookies_ok"], view["cookies_auto"]), (True, str(pathlib.Path(other) / "cookies.txt")))
+            (pathlib.Path(home) / "cookies.txt").write_text("# Netscape HTTP Cookie File\n")  # earlier folder wins
+            self.assertEqual(yt._cookie_opts()["cookiefile"], str(pathlib.Path(home) / "cookies.txt"))
+            yt.save_settings({"cookies_browser": "chrome"})  # the file beats a browser that Chrome often blocks
+            self.assertEqual(yt._cookie_opts()["cookiefile"], str(pathlib.Path(home) / "cookies.txt"))
+            mine = pathlib.Path(empty) / "mine.txt"
+            mine.write_text("# Netscape HTTP Cookie File\n")
+            yt.save_settings({"cookies_file": str(mine)})  # a path set in Settings beats the automatic one
+            self.assertEqual(yt._cookie_opts(), {"cookiefile": str(mine)})
+
     def test_cookie_settings_are_checked_and_used(self):
         import tempfile
         studio = self.yt(lambda q, playlists=False: [])

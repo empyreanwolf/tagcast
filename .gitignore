@@ -15,3 +15,5 @@ electron/out/
 docs/screenshots/
 media/screenshots/
 tagcast-fork-v*.zip
+cookies.txt
+*cookies*.txt
