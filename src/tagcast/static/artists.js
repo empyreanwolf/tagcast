@@ -39,6 +39,7 @@ function applyArtistSettings(data) {
 function renderArtistProfile() {
   clearTimeout(artistBiographyRetryTimer);
   const box = $("#artist-biography"), status = $("#artist-favourite-status");
+  if (typeof renderFoundViaLine === "function") renderFoundViaLine();
   const selection = live() && !state.loading && state.artist ? artistProfileSelection(state.artist) : null;
   status.hidden = true;
   $("#artist-rating").hidden = !selection || state.screen !== "albums";

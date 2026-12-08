@@ -29,6 +29,7 @@ async function loadSettings() {
     if (revision !== lookup.settingsRevision) return;
     applyLookupSources(data.sources); lookup.auto = data.auto_lookup; lookup.keysFromEnv = data.keys_from_env || [];
     lookup.recordPlays = data.record_plays === true;
+    if (typeof applyRecentlyAddedSettings === "function") applyRecentlyAddedSettings(data);
     lookup.albumGuideEnabled = data.album_guide === true;
     if (typeof applyAlbumGuideSettings === "function") applyAlbumGuideSettings(data);
     if (typeof applyDiscoverSettings === "function") applyDiscoverSettings(data);
@@ -175,7 +176,12 @@ function renderSettingsContent() {
     <a class="button small" href="https://tagcast.app/" target="_blank" rel="noopener noreferrer">Tagcast website ↗</a>
     <a class="button small" href="https://www.reddit.com/r/Tagcast/" target="_blank" rel="noopener noreferrer">Join r/Tagcast on Reddit ↗</a></section>`
     + (!lookup.sources.length ? '<p class="muted settings-server-note">Playback and source settings need the Tagcast server. Browser preferences remain available.</p>' : `
-    <form id="settings-form"><section class="playback-settings" data-settings-category="playback"><h3>Streaming &amp; listening history <span class="settings-mode">Save required</span></h3>
+    <form id="settings-form"><section class="playback-settings" data-settings-category="interface"><h3>Pages <span class="settings-mode">Save required</span></h3>
+    <label class="checkline"><input type="checkbox" name="show_recently_added" ${recentlyAdded.enabled ? "checked" : ""}> Show the Recently added page</label>
+    <p class="muted">Adds a sidebar page with your newest albums, and the Recently added card on Daily Digest.</p>
+    <label class="checkline"><input type="checkbox" name="found_via_playlists" ${foundVia.playlists ? "checked" : ""}> Make a “Found via” playlist for each list I get music from</label>
+    <p class="muted">Tagcast always remembers which chart, page or recommendation an artist came from. This also keeps one playlist per list in iBroadcast, filled with what you have from it. Turn it off and no playlists are created or changed.</p></section>
+    <section class="playback-settings" data-settings-category="playback"><h3>Streaming &amp; listening history <span class="settings-mode">Save required</span></h3>
     ${freeAccount ? '<p>Streaming quality · MP3 128 kbps</p><p class="muted">Playback quality for this account. File format (FLAC/MP3) is separate from streaming quality.</p>' : `<label>Streaming quality <select name="stream_quality">${["96", "128", "192", "256", "320", "orig"].map(q => `<option value="${q}" ${q === lookup.streamQuality ? "selected" : ""}>${q === "orig" ? "Original file (Premium)" : `MP3 ${q} kbps${q === "128" ? "" : " (Premium)"}`}</option>`).join("")}</select></label>
     <p class="muted">Applies to the next track. File format (FLAC/MP3) is separate from streaming quality. Free accounts use 128 kbps. All other choices, including 96 kbps and Original, require Premium. Unsupported Original audio falls back to MP3 128 kbps.</p>`}
     <label class="checkline"><input type="checkbox" name="record_plays" ${lookup.recordPlays ? "checked" : ""}> Record played tracks in iBroadcast</label>
@@ -233,6 +239,8 @@ async function saveSettings(form, clear) {
   if (form.elements.stream_quality) body.stream_quality = form.elements.stream_quality.value;
   if (form.elements.queue_sync) body.queue_sync = form.elements.queue_sync.checked;
   if (form.elements.record_plays) body.record_plays = form.elements.record_plays.checked;
+  if (form.elements.show_recently_added) body.show_recently_added = form.elements.show_recently_added.checked;
+  if (form.elements.found_via_playlists) body.found_via_playlists = form.elements.found_via_playlists.checked;
   if (form.elements.album_guide) body.album_guide = form.elements.album_guide.checked;
   if (form.elements.discover_source) body.discover_source = form.elements.discover_source.value;
   if (form.elements.artist_biographies) body.artist_biographies = form.elements.artist_biographies.checked;
@@ -246,6 +254,7 @@ async function saveSettings(form, clear) {
     lookup.settingsRevision += 1;
     applyLookupSources(data.sources); lookup.auto = data.auto_lookup;
     lookup.recordPlays = data.record_plays === true;
+    if (typeof applyRecentlyAddedSettings === "function") applyRecentlyAddedSettings(data);
     applyAlbumGuideSettings(data);
     applyDiscoverSettings(data);
     applyArtistSettings(data);

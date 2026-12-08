@@ -67,6 +67,14 @@ class FakeHttp:
 
 
 class Studio:
+    class found_via:
+        got = []
+
+        @classmethod
+        def record(cls, source, items):
+            cls.got.append((source, items))
+            return len(items)
+
     class discography:
         http = FakeHttp()
         jobs = {}
@@ -105,6 +113,7 @@ class FlowTests(unittest.TestCase):
         self.assertEqual((name, songs), ("Nobody", []))
         self.assertEqual({k: v for k, v in albums[0].items() if k != "origin"}, {"title": "Nothing", "status": "missing", "deezer_id": None})
         self.assertEqual(albums[0]["origin"], "page https://example.com/x · row “Nobody - Nothing (2024)”", "the log can say which row asked")
+        self.assertEqual(Studio.found_via.got[-1], ("Page: https://example.com/x", [{"artist": "Nobody", "title": "Nothing", "kind": "album"}]))
         with self.assertRaises(pagelist.PageError):
             pl.get(first["id"], [])
 

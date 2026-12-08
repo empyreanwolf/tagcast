@@ -72,6 +72,7 @@
   <script src="charts.js" defer></script>
   <script src="recommendations.js" defer></script>
   <script src="digest.js" defer></script>
+  <script src="found-via.js" defer></script>
   <script src="artist-pictures.js" defer></script>
   <script src="lyrics-job.js" defer></script>
   <script src="track-numbers.js" defer></script>
@@ -145,6 +146,8 @@
     <button class="nav" id="show-favourites"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8Z"/></svg> Favourites</button>
     <button class="nav" id="show-playlists"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 5h12M3 10h12M3 15h7M17 18V9l4-1"/><ellipse cx="14" cy="18" rx="3" ry="2"/></svg> Playlists</button>
     <button class="nav" id="show-recently-played" hidden><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></svg> Recently played</button>
+    <button class="nav" id="show-recently-added" hidden><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14"/></svg> Recently added</button>
+    <button class="nav" id="show-found-via" hidden><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h10M11 6l6 6-6 6"/></svg> Found via</button>
     <button class="nav" id="show-album-guide" hidden><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v16M12 5C9 3 5 3 2 4v15c3-1 7-1 10 2 3-3 7-3 10-2V4c-3-1-7-1-10 1Z"/></svg> 1001 Albums</button>
     <button class="nav" id="show-downloads"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v12M7 10l5 5 5-5M4 19h16"/></svg> Downloads</button>
     <button class="nav" id="show-dl-queue"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 6h11M4 12h11M4 18h7M18 14v7M15 18l3 3 3-3"/></svg> Queue &amp; history <b id="dl-queue-count" hidden></b></button>
@@ -261,6 +264,14 @@
       <div id="favourites-list"></div>
       <div id="favourites-pagination" class="pagination"></div>
     </section>
+    <section id="recently-added-page" hidden aria-label="Recently added">
+      <div class="page-intro"><div><div class="eyebrow">YOUR LIBRARY</div><h1>Recently added<span>.</span></h1><p>The newest albums in your iBroadcast library, newest first. You can hide this page under Settings, Interface.</p></div></div>
+      <div id="recently-added-list"></div>
+    </section>
+    <section id="found-via-page" hidden aria-label="Found via">
+      <div class="page-intro"><div><div class="eyebrow">WHERE YOU FOUND THEM</div><h1>Found via<span>.</span></h1><p>The charts, pages and recommendations your albums came from. Each list can become a playlist in iBroadcast.</p></div></div>
+      <div id="found-via-list"></div>
+    </section>
     <section id="recently-played-page" hidden aria-label="Recently played">
       <div class="page-intro"><div><div class="eyebrow">YOUR IBROADCAST LISTENING</div><h1>Recently played<span>.</span></h1><p>The recent tracks playlist from iBroadcast, including plays reported by your other devices. Most recent first; each track appears once.</p></div></div>
       <p class="muted">Checked when you open this page. Refresh to fetch the latest list. iBroadcast provides no play timestamps in this playlist.</p>
@@ -272,6 +283,7 @@
     <button class="button small page-back" id="artist-back" hidden></button>
     <section class="page-intro"><div><div class="eyebrow" id="page-eyebrow">A LITTLE ORDER. ONE ALBUM AT A TIME.</div><h1 id="page-title">Your albums<span>.</span></h1><div id="artist-rating" class="album-rating artist-rating" role="group" aria-label="Artist rating" hidden></div><p id="page-subtitle">Browse your collection, check the details, and make it yours.</p></div><div class="library-total" id="library-total"><strong id="total-albums">0</strong><span>albums in this workspace</span><small id="total-tracks">0 tracks</small></div><div class="artist-panel" id="artist-panel" hidden></div></section>
     <p id="artist-favourite-status" class="error-text" role="status" hidden></p>
+    <p id="artist-found-via" class="muted" hidden></p>
     <section id="artist-biography" class="artist-biography" aria-label="About this artist" hidden></section>
     <details id="artist-discover" class="artist-discover" hidden>
       <summary id="artist-discover-toggle" aria-expanded="false" aria-controls="artist-discover-results"><span id="artist-discover-label">Similar in your library</span><span id="artist-discover-source" class="muted"></span></summary>

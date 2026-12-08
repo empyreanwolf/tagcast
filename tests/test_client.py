@@ -455,6 +455,18 @@ class ClientTests(unittest.TestCase):
         # initial load, read-back of the first save (reused by the second), read-back of the second
         self.assertEqual(mock_ibroadcast.STATE["downloads"], 3)
 
+    def test_v144_settings_default_on_and_found_via_rides_the_library_payload(self):
+        studio = self.connect()
+        settings = studio.settings()
+        self.assertEqual((settings["show_recently_added"], settings["found_via_playlists"]), (True, True))
+        studio.save_settings({"show_recently_added": False, "found_via_playlists": False})
+        settings = studio.settings()
+        self.assertEqual((settings["show_recently_added"], settings["found_via_playlists"]), (False, False))
+        with self.assertRaises(client.ApiError):
+            studio.save_settings({"show_recently_added": "no"})
+        studio.found_via.record("Chart: Deezer", [{"artist": "Artist A", "title": "Original", "kind": "album"}])
+        self.assertEqual(studio.load_library()["found_via"], [["Artist A", "Original", "album", "Chart: Deezer"]])
+
     def test_library_is_downloaded_only_when_ibroadcast_changed(self):
         studio = self.connect()
         first = studio.load_library()

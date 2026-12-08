@@ -134,7 +134,7 @@ document.addEventListener("click", async event => {
   const name = button.dataset.recommendationsDiscography, map = recommendationsView.discography;
   map.set(name, "busy"); renderRecommendations();
   try {
-    const job = await api("/api/discography/get-all", {name});
+    const job = await api("/api/discography/get-all", {name, source: "Recommendations"});
     map.set(name, `Getting ${job.total} ${job.total === 1 ? "album" : "albums"} — see Downloads › Queue`);
   } catch (error) { map.set(name, error.message || String(error)); }
   renderRecommendations();

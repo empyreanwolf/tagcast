@@ -500,6 +500,9 @@ class Charts:
         rows = [r for r in hit["rows"] if r["rank"] in wanted]
         if not rows:
             raise LibraryError("Choose at least one song.")
+        self.studio.found_via.record(  # fork v144: remember which chart these came from
+            "Chart: " + str(CHARTS.get(chart_id, {}).get("label", chart_id)),
+            [{"artist": r["artist"], "title": r["title"], "kind": "album" if r.get("kind") == "album" else "song"} for r in rows])
         netease = [r for r in rows if r.get("source") == "netease"]
         soundcloud = [r for r in rows if r.get("source") == "soundcloud"]
         bandcamp = [r for r in rows if r.get("source") == "bandcamp"]

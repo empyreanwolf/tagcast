@@ -1526,6 +1526,7 @@ async function loadLive(refresh = false) {
     completed = true;
     state.albums = colorize(data.albums); state.artistNames = data.artists || [];
     applyEditorNames(data.editor_names);
+    if (typeof applyFoundVia === "function") applyFoundVia(data.found_via);
     state.albumFavourites = new Set(data.album_favourites?.albums || []);
     state.albumFavouriteError = data.album_favourites?.error || "";
     state.artistFavourites = new Set(data.artist_favourites?.artists || []);

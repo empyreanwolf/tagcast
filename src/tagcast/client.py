@@ -84,6 +84,7 @@ from .tags import Tags
 from .tasks import TaskQueue
 from .updates import UpdateChecker
 from .wishlist import Wishlist
+from .found_via import FoundVia
 
 log = logging.getLogger("tagcast")
 
@@ -505,6 +506,7 @@ class Studio:
         self.discography = Discography(self)
         self.new_releases = NewReleases(self)
         self.wishlist = Wishlist(self)
+        self.found_via = FoundVia(self)  # fork v144
         self.completion = Completion(self)
         self.tagclean = TagClean(self)
         self.uploader = Uploader(self)
@@ -929,7 +931,9 @@ class Studio:
                 library, {entry["id"] for a in albums for entry in a["album_artists"] if entry["id"] != "0"})
         except LibraryError as error:
             artist_favourites = {"artists": None, "error": str(error)}
-        return {"albums": albums, "artists": library.artist_names(),
+        if self.found_via.auto_sync_due():  # fork v144: lists you found things on become playlists, in the background
+            threading.Thread(target=self.found_via.sync, name="found-via", daemon=True).start()
+        return {"albums": albums, "artists": library.artist_names(), "found_via": self.found_via.for_library(),
                 "editor_names": library.editor_names(),
                 "album_favourites": favourites,
                 "artist_favourites": artist_favourites,
@@ -1284,6 +1288,8 @@ class Studio:
                 "auto_lookup": self.config.get("auto_lookup", True),
                 "auto_updates": self.config.get("auto_updates", True),
                 "record_plays": self.config.get("record_plays") is True,
+                "show_recently_added": self.config.get("show_recently_added", True) is not False,
+                "found_via_playlists": self.config.get("found_via_playlists", True) is not False,
                 "stream_quality": self.config.get("stream_quality", "128"),
                 "queue_sync": self.config.get("queue_sync") is True,
                 "album_guide": self.config.get("album_guide") is True,
@@ -1324,6 +1330,9 @@ class Studio:
                 raise ApiError("Choose a discovery source in Settings.")
             if "auto_updates" in body and not isinstance(body["auto_updates"], bool):
                 raise ApiError("Choose whether automatic update checks are enabled.")
+            for key in ("show_recently_added", "found_via_playlists"):
+                if key in body and not isinstance(body[key], bool):
+                    raise ApiError("Choose on or off.")
             if "record_plays" in body and not isinstance(body["record_plays"], bool):
                 raise ApiError("Choose whether playback is recorded in iBroadcast.")
             if "stream_quality" in body:
@@ -1349,6 +1358,9 @@ class Studio:
                 self.config["disabled_sources"] = list(body["disabled_sources"])
             if "auto_updates" in body:
                 self.config["auto_updates"] = body["auto_updates"]
+            for key in ("show_recently_added", "found_via_playlists"):
+                if key in body:
+                    self.config[key] = body[key]
             if "record_plays" in body:
                 self.config["record_plays"] = body["record_plays"]
             if "album_guide" in body:

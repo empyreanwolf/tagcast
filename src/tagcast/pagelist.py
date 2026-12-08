@@ -550,6 +550,9 @@ class PageList:
         chosen = [i for i in job["items"] if i["id"] in wanted and i["album"]]
         if not chosen:
             raise PageError("Tick at least one album.")
+        self.studio.found_via.record(  # fork v144
+            "Page: " + (job.get("source") or "pasted text"),
+            [{"artist": i["artist"], "title": i["album"], "kind": "song" if i.get("song") else "album"} for i in chosen])
         by_artist = {}
         for i in chosen:
             albums, songs = by_artist.setdefault(i["artist"], ([], []))

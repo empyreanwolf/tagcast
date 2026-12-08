@@ -708,11 +708,15 @@ class Discography:
 
     # -- getting the missing ones ----------------------------------------------------------------
 
-    def get(self, name, albums=None, songs=None):
+    def get(self, name, albums=None, songs=None, source=""):
         name = match.clean(name)
         albums, songs = list(albums or [])[:200], list(songs or [])[:100]
         if not name or not (albums or songs):
             raise DiscographyError("Choose albums or songs to get.")
+        if source:  # fork v144: "Found via" remembers the list this request came from
+            self.studio.found_via.record(str(source), [
+                *({"artist": name, "title": a.get("title", ""), "kind": "album"} for a in albums if isinstance(a, dict)),
+                *({"artist": name, "title": s.get("title", ""), "kind": "song"} for s in songs if isinstance(s, dict))])
         job = {"id": secrets.token_hex(6), "name": name, "state": "running", "done": 0,
                "total": len(albums) + len(songs), "log": [], "albums": albums, "songs": songs, "gen": self._stop_gen}
         self.jobs = {k: v for k, v in self.jobs.items() if v["state"] == "running"} | {job["id"]: job}
@@ -720,7 +724,7 @@ class Discography:
         threading.Thread(target=self._run, args=(job, albums, songs), daemon=True, name="get-missing").start()
         return job
 
-    def get_all(self, name, singles=False):
+    def get_all(self, name, singles=False, source=""):
         """v64: one click from Recommended / Labels: every album and EP of this artist you don't fully have."""
         data = self.view(name)
         kinds = {"album", "ep"} | ({"single"} if singles else set())
@@ -728,7 +732,7 @@ class Discography:
                   for r in data["releases"] if r["status"] != "have" and (r.get("type") or "album") in kinds]
         if not albums:
             raise DiscographyError(f"You already have every album of {data.get('name') or name}, or none were found.")
-        return self.get(data.get("name") or name, albums, [])
+        return self.get(data.get("name") or name, albums, [], source) if source else self.get(data.get("name") or name, albums, [])
 
     def status(self, job_id):
         job = self.jobs.get(str(job_id))

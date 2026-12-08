@@ -12570,3 +12570,47 @@ test("fork v135: tracks by other artists are skipped, the note names them, and o
   assert.equal(JSON.parse(p.run("JSON.stringify(__bodies[1].include_other)")), true);
   assert.deepEqual(JSON.parse(p.run("JSON.stringify(__bodies[1].tracks.map(x => x.id))")), ["3"]);
 });
+
+test("fork v144: Recently added is its own page, loads more on request and the setting hides the page and the Digest card", async () => {
+  const p = livePage(); await settle();
+  p.run(`state.albums.forEach((a, i) => { a.uploaded_at = "2026-11-" + String(10 + i).padStart(2, "0"); }); recentlyAdded.step = 2; applySidebarLayout()`);
+  const sorted = p.json("[...state.albums].sort((a, b) => b.uploaded_at.localeCompare(a.uploaded_at)).map(a => a.name)");
+  assert.equal(p.nodes.get("#show-recently-added").hidden, false);
+  await p.click({"#show-recently-added": {}}); await settle();
+  assert.equal(p.run("state.screen"), "recently-added");
+  assert.equal(p.nodes.get("#recently-added-page").hidden, false);
+  let html = p.nodes.get("#recently-added-list").innerHTML;
+  assert.ok(html.includes(sorted[0]) && html.includes(sorted[1]) && !html.includes(sorted[2]), "newest first, one step at a time");
+  assert.match(html, /data-recently-added-more/);
+  p.run("recentlyAdded.shown += recentlyAdded.step; renderRecentlyAdded()");
+  assert.ok(p.nodes.get("#recently-added-list").innerHTML.includes(sorted[2]));
+  p.run("digestView.picks = null; showDigest()"); await settle();
+  assert.match(p.nodes.get("#digest-library").innerHTML, /Recently added[\s\S]*data-show-recently-added/);
+  p.run(`showScreen("recently-added"); applyRecentlyAddedSettings({show_recently_added: false, found_via_playlists: true})`);
+  assert.equal(p.run("state.screen"), "artists", "turning it off leaves the page");
+  assert.equal(p.nodes.get("#show-recently-added").hidden, true);
+  p.run("showDigest()"); await settle();
+  assert.doesNotMatch(p.nodes.get("#digest-library").innerHTML, /Recently added/);
+});
+
+test("fork v144: Found via names the list on the artist page, groups the lists on its page and makes the playlist on click", async () => {
+  const p = livePage(); await settle();
+  const artist = p.json("state.albums[0].artist");
+  p.run(`applyFoundVia([[${JSON.stringify(artist)}, "Some Album", "album", "Chart: Deezer"], [${JSON.stringify(artist)}, "Song", "song", "Page: Best of"], ["Other", "X", "album", "Chart: Deezer"]])`);
+  assert.equal(p.nodes.get("#show-found-via").hidden, false);
+  assert.match(p.run(`foundViaLine(${JSON.stringify(artist)})`), /Found via: .*Chart: Deezer.*Page: Best of/);
+  assert.equal(p.run(`foundViaLine("Nobody Here")`), "");
+  p.run(`setArtist(${JSON.stringify(artist)})`); await settle();
+  assert.match(p.nodes.get("#artist-found-via").innerHTML, /Chart: Deezer/);
+  p.run("showFoundVia()");
+  const html = p.nodes.get("#found-via-list").innerHTML;
+  assert.match(html, /Chart: Deezer[\s\S]*Page: Best of|Page: Best of[\s\S]*Chart: Deezer/);
+  assert.match(html, /data-found-via-sync="Chart: Deezer"/);
+  const sent = [];
+  p.setFetch(async (url, init) => { sent.push([url, init?.body]); return {ok: true, status: 200, json: async () => ({playlists: [{source: "Chart: Deezer", added: 5, created: true}]})}; });
+  await p.run(`syncFoundVia("Chart: Deezer")`); await settle();
+  assert.ok(sent.some(([u, b]) => /\/api\/found-via\/sync/.test(u) && /Chart: Deezer/.test(b)));
+  assert.equal(p.run("foundVia.busy"), "");
+  p.run("applyFoundVia([])");
+  assert.equal(p.nodes.get("#show-found-via").hidden, true, "no lists, no sidebar item");
+});

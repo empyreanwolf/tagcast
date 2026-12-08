@@ -63,7 +63,7 @@ function digestLibraryHtml() {
   const newest = shelf.filter(a => a.uploaded_at).sort((a, b) => String(b.uploaded_at).localeCompare(String(a.uploaded_at))).slice(0, DIGEST_SHELF);
   const byId = new Map(shelf.map(a => [a.id, a])), picks = digestPicks().map(id => byId.get(id)).filter(Boolean);
   const row = list => `<div class="album-grid">${list.map(browseAlbumCard).join("")}</div>`;
-  return `${newest.length ? `<div class="dl-card"><h2>Recently added</h2>${row(newest)}</div>` : ""}
+  return `${newest.length && recentlyAdded.enabled ? `<div class="dl-card"><h2>Recently added <button type="button" class="text-action" data-show-recently-added>See all</button></h2>${row(newest)}</div>` : ""}
     <div class="dl-card"><h2>Random picks <button type="button" class="button small" data-digest-reshuffle>🔀 Reshuffle</button></h2>${row(picks)}</div>`;
 }
 
@@ -123,7 +123,7 @@ async function digestGetReleases(rows) {
   }
   rows.forEach(r => digestGot.add(r.id)); renderDigest();
   try {
-    for (const [name, albums] of byArtist) await api("/api/discography/get", {name, albums, songs: []});
+    for (const [name, albums] of byArtist) await api("/api/discography/get", {name, albums, songs: [], source: "New releases"});
     toast(`Getting ${rows.length} ${rows.length === 1 ? "release" : "releases"} — see Downloads › Queue.`);
   } catch (error) {
     rows.forEach(r => digestGot.delete(r.id));
@@ -201,4 +201,38 @@ document.addEventListener("click", event => {
   if (chart) { showCharts(chart); return; }
   const recs = target.closest("[data-digest-recs]")?.dataset.digestRecs;
   if (recs) { showCharts("recommended"); return; }
+});
+
+// fork v144: Recently added as a page of its own; Settings can hide the page and the Digest card.
+const recentlyAdded = {enabled: true, shown: 24, step: 24};
+
+function recentlyAddedAlbums() {
+  return albumShelf().filter(a => a.uploaded_at).sort((a, b) => String(b.uploaded_at).localeCompare(String(a.uploaded_at)));
+}
+
+function renderRecentlyAdded() {
+  const all = recentlyAddedAlbums(), list = all.slice(0, recentlyAdded.shown);
+  $("#recently-added-list").innerHTML = state.loading ? '<p class="muted">Loading…</p>' : !all.length
+    ? '<div class="empty">No upload dates yet. Albums you upload to iBroadcast appear here, newest first.</div>'
+    : `<div class="album-grid">${list.map(browseAlbumCard).join("")}</div>${all.length > list.length
+      ? `<p><button type="button" class="button" data-recently-added-more>Show ${Math.min(recentlyAdded.step, all.length - list.length)} more</button> <span class="muted">${list.length} of ${all.length}</span></p>` : ""}`;
+}
+
+function showRecentlyAdded() {
+  recentlyAdded.shown = recentlyAdded.step;
+  showScreen("recently-added"); renderRecentlyAdded(); window.scrollTo?.({top: 0});
+}
+
+function applyRecentlyAddedSettings(data) {
+  recentlyAdded.enabled = data.show_recently_added !== false;
+  foundVia.playlists = data.found_via_playlists !== false;
+  if (!recentlyAdded.enabled && state.screen === "recently-added") { showScreen("artists"); if (typeof renderArtistBrowse === "function") renderArtistBrowse(); }
+  if (typeof applySidebarLayout === "function") applySidebarLayout();
+  if (state.screen === "digest") renderDigest();
+}
+
+document.addEventListener("click", event => {
+  const target = event.target;
+  if (target.closest?.("#show-recently-added") || target.closest?.("[data-show-recently-added]")) { showRecentlyAdded(); return; }
+  if (target.closest?.("[data-recently-added-more]")) { recentlyAdded.shown += recentlyAdded.step; renderRecentlyAdded(); }
 });

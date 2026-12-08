@@ -13,7 +13,7 @@ const SIDEBAR_ITEMS = [
   ["show-track-artists", "Track artists"], ["show-composers", "Composers"],
   ["show-genres", "Genres"], ["show-tags", "Tags"], ["show-years", "Release year"], ["show-decades", "Decades"],
   ["show-tracks", "Tracks"], ["show-favourites", "Favourites"], ["show-playlists", "Playlists"],
-  ["show-recently-played", "Recently played"],
+  ["show-recently-played", "Recently played"], ["show-recently-added", "Recently added"], ["show-found-via", "Found via"],
   ["show-album-guide", "1001 Albums"], ["show-downloads", "Downloads"], ["show-dl-queue", "Queue & history"], ["show-upload", "Upload"], ["show-listen", "How we listen"], ["show-overview", "Overview"], ["show-history", "Change history", true],
 ];
 // Hidden the first time Tagcast ever runs in a browser (nothing saved yet). Once someone
@@ -43,7 +43,9 @@ function applySidebarLayout() {
     const button = $(`#${id}`);
     button.hidden = sidebarLayout.hidden.includes(id)
       || (id === "show-album-guide" && !albumGuide.enabled)
-      || (id === "show-recently-played" && (!live() || !playReporting.enabled));
+      || (id === "show-recently-played" && (!live() || !playReporting.enabled))
+      || (id === "show-recently-added" && !recentlyAdded.enabled)
+      || (id === "show-found-via" && !foundVia.rows.length);
     return button;
   });
   if (buttons.some((button, index) => container.children[index] !== button)) {
@@ -66,7 +68,9 @@ function sidebarSettingsRows() {
   return sidebarLayout.order.map((id, index) => {
     const [, label, required] = SIDEBAR_ITEMS.find(item => item[0] === id);
     const note = required ? "Always available" : id === "show-album-guide" && !albumGuide.enabled ? "Enable 1001 Albums under Discovery to show it"
-      : id === "show-recently-played" && !playReporting.enabled ? "Enable play reporting under Playback to show it" : "";
+      : id === "show-recently-played" && !playReporting.enabled ? "Enable play reporting under Playback to show it"
+      : id === "show-recently-added" && !recentlyAdded.enabled ? "Turned off under Interface"
+      : id === "show-found-via" && !foundVia.rows.length ? "Appears once you get something from a chart, page or recommendation" : "";
     return `<li class="sidebar-setting-row"><label><input type="checkbox" data-sidebar-item="${id}" ${sidebarLayout.hidden.includes(id) ? "" : "checked"} ${required ? "disabled" : ""}><span>${label}${note ? `<small>${note}</small>` : ""}</span></label><div><button type="button" class="button small" data-sidebar-move="${id}" data-direction="-1" aria-label="Move ${label} up" ${index === 0 ? "disabled" : ""}>↑</button><button type="button" class="button small" data-sidebar-move="${id}" data-direction="1" aria-label="Move ${label} down" ${index === sidebarLayout.order.length - 1 ? "disabled" : ""}>↓</button></div></li>`;
   }).join("");
 }
@@ -131,7 +135,7 @@ function currentRoute() {
   if (state.screen === "browse") return `${browseView.kind}${browseView.key === null ? "" : `/${encodeURIComponent(browseView.key)}`}`;
   if (state.screen === "playlists" && collectionsView.playlist) return `playlist/${encodeURIComponent(collectionsView.playlist)}`;
   if (state.screen === "album" && albumView.id) return `album/${encodeURIComponent(albumView.id)}`;
-  if (["overview", "artists", "tracks", "favourites", "playlists", "album-favourites", "artist-favourites", "recently-played", "album-guide", "downloads"].includes(state.screen)) return state.screen;
+  if (["overview", "artists", "tracks", "favourites", "playlists", "album-favourites", "artist-favourites", "recently-played", "recently-added", "found-via", "album-guide", "downloads"].includes(state.screen)) return state.screen;
   return state.artist ? `artist/${encodeURIComponent(state.artist)}` : "albums";
 }
 
@@ -141,7 +145,7 @@ function parseRoute(hash) {
   try { value = decodeURIComponent(rest.join("/")); } catch { return null; }
   if (kind === "settings") return {screen: "settings", category: Object.hasOwn(SETTINGS_CATEGORIES, value) ? value : "interface"};
   if (Object.hasOwn(browseKinds, kind)) return {screen: "browse", kind, key: rest.length ? value : null};
-  if (["artists", "albums", "tracks", "favourites", "playlists", "album-favourites", "artist-favourites", "recently-played", "overview", "album-guide", "downloads"].includes(kind)) return {screen: kind};
+  if (["artists", "albums", "tracks", "favourites", "playlists", "album-favourites", "artist-favourites", "recently-played", "recently-added", "found-via", "overview", "album-guide", "downloads"].includes(kind)) return {screen: kind};
   if (kind === "playlist" && /^\d+$/.test(value)) return {screen: "playlists", playlist: value};
   if (kind === "artist" && value) return {screen: "albums", artist: value};
   if (kind === "album" && value) return {screen: "album", album: value};
@@ -156,7 +160,7 @@ function routeLabel(hash, saved = history.state) {
   if (route.screen === "browse") return route.key === null ? browseKinds[route.kind].label : saved?.browse?.label || browseKinds[route.kind].label;
   if (route.playlist) return saved?.label || (String(collectionsView.data?.id) === route.playlist ? collectionsView.data.name : "Playlist");
   if (route.album) return state.albums.find(a => String(a.id) === route.album)?.name || "the album";
-  return route.artist || {artists: "Artist", albums: "Albums", tracks: "Tracks", favourites: "Favourite tracks", playlists: "Playlists", "album-favourites": "Album favourites", "artist-favourites": "Favourite album artists", "recently-played": "Recently played", overview: "Overview", downloads: "Downloads"}[route.screen];
+  return route.artist || {artists: "Artist", albums: "Albums", tracks: "Tracks", favourites: "Favourite tracks", playlists: "Playlists", "album-favourites": "Album favourites", "artist-favourites": "Favourite album artists", "recently-played": "Recently played", "recently-added": "Recently added", "found-via": "Found via", overview: "Overview", downloads: "Downloads"}[route.screen];
 }
 
 function viewState(index, from) {
@@ -334,6 +338,10 @@ function showRoute(route, saved = {}) {
   } else if (route.screen === "recently-played") {
     if (saved.recentSearch !== undefined) $("#recently-played-search").value = saved.recentSearch;
     showRecentlyPlayed(saved.recentPage || 0);
+  } else if (route.screen === "recently-added") {
+    showRecentlyAdded();
+  } else if (route.screen === "found-via") {
+    showFoundVia();
   } else if (["playlists", "album-favourites"].includes(route.screen)) {
     showCollections(route.screen, route.playlist || null, saved.collections || {});
   } else if (route.screen === "downloads") {

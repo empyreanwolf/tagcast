@@ -71,6 +71,10 @@ function showScreen(name) {
   }
   $("#recently-played-page").hidden = name !== "recently-played";
   $("#show-recently-played").classList.toggle("active", name === "recently-played");
+  $("#recently-added-page").hidden = name !== "recently-added";
+  $("#show-recently-added").classList.toggle("active", name === "recently-added");
+  $("#found-via-page").hidden = name !== "found-via";
+  $("#show-found-via").classList.toggle("active", name === "found-via");
   $("#show-favourites").classList.toggle("active", Object.values(favouriteViews).includes(name));
   $("#tracks-page").hidden = name !== "tracks";
   $("#browse-page").hidden = name !== "browse";
@@ -79,7 +83,7 @@ function showScreen(name) {
   $("#all-albums").classList.toggle("active", name === "albums" && !state.artist);
   $("#show-artists").classList.toggle("active", name === "artists");
   $("#show-tracks").classList.toggle("active", name === "tracks");
-  $("#breadcrumb").textContent = name === "album-guide" ? "1001 Albums" : name === "browse" ? browseKinds[browseView.kind].label : name === "settings" ? "Settings" : name === "overview" ? "Overview" : name === "downloads" ? "Downloads" : name === "charts" ? "Charts" : name === "digest" ? "Daily Digest" : name === "artist-pictures" ? "Artist pictures" : name === "lyrics-job" ? "Find lyrics" : name === "track-numbers" ? "Track numbers" : name === "activity" ? "Activity log" : name === "artists" ? "Artist" : name === "tracks" ? "Tracks" : name === "favourites" ? "Favourites" : name === "recently-played" ? "Recently played"
+  $("#breadcrumb").textContent = name === "album-guide" ? "1001 Albums" : name === "browse" ? browseKinds[browseView.kind].label : name === "settings" ? "Settings" : name === "overview" ? "Overview" : name === "downloads" ? "Downloads" : name === "charts" ? "Charts" : name === "digest" ? "Daily Digest" : name === "artist-pictures" ? "Artist pictures" : name === "lyrics-job" ? "Find lyrics" : name === "track-numbers" ? "Track numbers" : name === "activity" ? "Activity log" : name === "artists" ? "Artist" : name === "tracks" ? "Tracks" : name === "favourites" ? "Favourites" : name === "recently-played" ? "Recently played" : name === "recently-added" ? "Recently added" : name === "found-via" ? "Found via"
     : name === "album" ? state.albums.find(a => String(a.id) === albumView.id)?.name || "Album" : state.artist || "Albums";
   if (["playlists", "album-favourites"].includes(name) && typeof renderCollections === "function") renderCollections();
   renderFavouriteHub();

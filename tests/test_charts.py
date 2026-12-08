@@ -245,6 +245,12 @@ class StatusAndGetTests(unittest.TestCase):
         payloads = [i["payload"]["source"] for i in studio.download_manager.state["queue"]]
         self.assertEqual(set(payloads), {"netease"})
 
+    def test_getting_chart_rows_remembers_the_chart_as_where_you_found_them(self):
+        studio = LocalStudio(session_answers={"music.163.com": FakeResponse(NETEASE_JSON)})
+        studio.charts.view("netease_cn_rap")
+        studio.charts.get("netease_cn_rap", [2])
+        self.assertEqual(studio.found_via.for_library(), [["Rapper B", "Song Two", "song", "Chart: NetEase · Chinese Rap chart"]])
+
     def test_get_other_rows_runs_as_a_background_job_and_lands_on_wishlist_when_not_found(self):
         studio = LocalStudio(session_answers={"hotnewhiphop.com": FakeResponse(HNHH_HTML)})
         studio.charts.view("hotnewhiphop_top100")

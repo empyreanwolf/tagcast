@@ -278,6 +278,7 @@ function renderAlbumView() {
       ${live() ? "" : '<p class="muted">Connect iBroadcast to listen. You can edit this local preview.</p>'}</div></div>
     <section id="album-guide-notes" aria-label="Album background" hidden></section>
     <section id="album-information" class="album-information artist-biography" aria-label="TheAudioDB album information" hidden></section>
+    ${typeof foundViaLine === "function" && foundViaLine(album.artist) ? `<p class="muted found-via">${foundViaLine(album.artist)}</p>` : ""}
     <div class="tracks-heading"><h2>Tracks</h2><span class="muted track-list-summary">${album.tracks.length} ${album.tracks.length === 1 ? "track" : "tracks"}${total}${formats.label ? ` · ${escapeHtml(formats.label)}` : ""}${canPlay ? "" : " · Local preview"}</span></div>
     <div id="album-lyrics-check" class="lyrics-actions" hidden><span id="album-lyrics-status" class="muted" role="status" aria-live="polite"></span><button type="button" class="text-action" id="album-lyrics-stop" hidden>Stop checking</button></div>
     ${albumView.trash ? trashBar(discs) : ""}<table class="album-tracks album-tracklist ${albumView.trash ? "trash-mode" : ""}"><thead><tr><th class="track-number"><span class="track-number-label">#</span></th><th>Title</th><th class="track-time">Time</th><th class="track-heart" aria-label="Track actions"></th></tr></thead><tbody>

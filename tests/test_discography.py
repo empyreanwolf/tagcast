@@ -63,6 +63,8 @@ class LocalStudio(GalaxyStudio):
             self.soulseek.state.update(exe=str(exe), username="me", password="pw")
         self.http = FakeHttp(dict(ANSWERS))
         self.discography = Discography(self, http=self.http)
+        from tagcast.found_via import FoundVia
+        self.found_via = FoundVia(self, scheduler=False)
 
 
 def wait_job(d, job):
@@ -77,6 +79,16 @@ class DiscographyTests(unittest.TestCase):
     def setUp(self):
         from tagcast import discography
         discography._galaxy_block["until"] = 0.0
+
+    def test_a_request_from_a_list_remembers_that_list(self):
+        studio = LocalStudio()
+        job = studio.discography.get("Coldplay", [{"title": "Parachutes", "status": "missing"}], [{"title": "Yellow"}], "Recommendations")
+        wait_job(studio.discography, job)
+        self.assertEqual(sorted(studio.found_via.for_library()), [
+            ["Coldplay", "Parachutes", "album", "Recommendations"], ["Coldplay", "Yellow", "song", "Recommendations"]])
+        job = studio.discography.get("Coldplay", [{"title": "X&Y", "status": "missing"}], [])  # no list: nothing remembered
+        wait_job(studio.discography, job)
+        self.assertEqual(len(studio.found_via.for_library()), 2)
 
     def test_merged_discography_with_statuses(self):
         studio = LocalStudio()
