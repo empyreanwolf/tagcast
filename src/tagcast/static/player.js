@@ -487,13 +487,60 @@ function renderNowPlaying() {
   renderLyrics("player", lyricsSelection(track));
   $("#now-playing-count").textContent = `${player.queue.length} ${player.queue.length === 1 ? "track" : "tracks"}`;
   $("#queue-clear").disabled = !player.queue.length;
-  list.innerHTML = player.queue.map((t, index) => `<li class="queue-row${editable ? " queue-editable" : ""}" data-queue-row="${index}"${editable ? ' draggable="true"' : ""}><button type="button" class="queue-track ${index === player.index ? "current" : ""}" data-queue-index="${index}" ${index === player.index ? 'aria-current="true"' : ""}>
+  list.innerHTML = player.queue.map((t, index) => queueGroupHead(t, player.queue[index - 1]) + `<li class="queue-row${editable ? " queue-editable" : ""}" data-queue-row="${index}"${editable ? ' draggable="true"' : ""}><button type="button" class="queue-track ${index === player.index ? "current" : ""}" data-queue-index="${index}" ${index === player.index ? 'aria-current="true"' : ""}>
     <span class="queue-number" aria-hidden="true">${index === player.index ? audio.paused ? "Ⅱ" : "▶" : index + 1}</span><span class="queue-label"><strong>${escapeHtml(t.title)}</strong><small>${t.upNext ? "Up next · " : ""}<span class="role-artist">${escapeHtml(t.artist)}</span> · <span class="role-album">${escapeHtml(t.album.name)}</span></small></span><span class="queue-time">${trackDuration(t.length)}</span></button>${editable ? `<button type="button" class="queue-remove" data-queue-remove="${index}" data-queue-revision="${nowPlayingRows.revision}" aria-label="Remove ${escapeHtml(t.title)} from play queue, position ${index + 1}" title="Remove from play queue"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8"/></svg></button>` : ""}</li>`).join("");
   if (focusedEntry) {
     const index = player.queue.indexOf(focusedEntry);
     if (index >= 0) list.querySelector(`[data-queue-${removeFocused ? "remove" : "index"}="${index}"]`)?.focus({preventScroll: true});
   }
+  $("#queue-clear-rest").disabled = !editable || player.index >= player.queue.length - 1;
+  if (queueFollow.on && queueFollow.index !== player.index && !$("#now-playing-panel").hidden) jumpToCurrentQueue();
+  queueFollow.index = player.index;
 }
+
+// fork v143: consecutive songs of one album sit under a single cover; Jump to current / Follow keep the playing song in view.
+const queueFollow = {on: (() => { try { return localStorage.getItem("tagcast-queue-follow") !== "off"; } catch { return true; } })(), index: -1};
+function queueGroupHead(track, previous) {
+  if (previous && String(previous.album?.id) === String(track.album?.id)) return "";
+  const album = track.album;
+  return `<li class="queue-group"><span class="qg-cover">${cover(album, true)}</span><span class="qg-name"><strong>${escapeHtml(album.name)}</strong><small>${escapeHtml(album.artist || track.artist || "")}</small></span></li>`;
+}
+function jumpToCurrentQueue() {
+  const row = $("#now-playing-list").querySelector('[aria-current="true"]');
+  if (row?.scrollIntoView) { row.scrollIntoView({block: "center", behavior: "auto"}); return true; }
+  return false;
+}
+$("#queue-jump").addEventListener("click", () => { jumpToCurrentQueue(); });
+$("#queue-follow").addEventListener("change", event => {
+  queueFollow.on = event.target.checked;
+  try { localStorage.setItem("tagcast-queue-follow", queueFollow.on ? "on" : "off"); } catch { /* private window */ }
+  if (queueFollow.on) jumpToCurrentQueue();
+});
+
+// Remove everything after the playing song; Undo puts it back.
+const clearedRest = {snapshot: null};
+function clearRestOfQueue() {
+  if (!live() || player.index >= player.queue.length - 1) return;
+  if (typeof localPlaybackAllowed === "function" && !localPlaybackAllowed()) return;
+  const tail = player.queue.splice(player.index + 1);
+  clearedRest.snapshot = {tail, entry: player.queue[player.index]};
+  markPlaying(); renderNowPlaying();
+  const toastBox = $("#toast");
+  toastBox.innerHTML = `Removed the ${tail.length} ${tail.length === 1 ? "song" : "songs"} after this one. <button type="button" class="button small" data-queue-rest-undo>Undo</button>`;
+  toastBox.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { toastBox.hidden = true; clearedRest.snapshot = null; }, 15000);
+}
+function undoClearRest() {
+  const snapshot = clearedRest.snapshot; clearedRest.snapshot = null;
+  const at = snapshot ? player.queue.indexOf(snapshot.entry) : -1;
+  if (!snapshot || at < 0) { toast("The queue changed, so the removed songs were not restored."); return; }
+  player.queue.splice(at + 1, 0, ...snapshot.tail);
+  markPlaying(); renderNowPlaying();
+  toast(`Restored ${snapshot.tail.length} ${snapshot.tail.length === 1 ? "song" : "songs"} to the queue.`);
+}
+$("#queue-clear-rest").addEventListener("click", clearRestOfQueue);
+document.addEventListener("click", event => { if (event.target.closest?.("[data-queue-rest-undo]")) undoClearRest(); });
 
 function removeQueueEntry(index, revision) {
   if (!live() || $("#now-playing-panel").hidden || revision !== nowPlayingRows.revision

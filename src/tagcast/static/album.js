@@ -283,13 +283,25 @@ function renderAlbumView() {
     ${albumView.trash ? trashBar(discs) : ""}<table class="album-tracks album-tracklist ${albumView.trash ? "trash-mode" : ""}"><thead><tr><th class="track-number"><span class="track-number-label">#</span></th><th>Title</th><th class="track-time">Time</th><th class="track-heart" aria-label="Track actions"></th></tr></thead><tbody>
       ${discs.map((d, i) => (several ? `${i ? '<tr class="disc-gap" aria-hidden="true"><td colspan="4"></td></tr>' : ""}<tr class="disc-row"><td colspan="4"><span>Disc ${d.disc || "?"}</span><button class="text-action" data-edit-album="${escapeHtml(d.id)}">Edit disc ${d.disc || "?"}</button></td></tr>` : "") + d.tracks.map(t => `<tr data-row="${escapeHtml(t.id)}"${String(t.id) === albumView.found ? ' class="found"' : ""}><td class="track-number">${albumView.trash ? trashCheck(t) : ""}${albumTrackNumber(t, album.id, canPlay)}</td>
         <td><strong>${escapeHtml(t.title)}${duplicateTrackBadge(t, doubled.get(d), repeated.get(d))}</strong>${albumLyricsLabel(t)}${albumTrackMetadata(album, t, formats)}${trashAdvice ? trashTrackNote(t, trashAdvice) : ""}</td><td class="track-time">${trackDuration(t.length)}${albumView.trash ? trackFormatLabel(t) : ""}</td><td class="track-heart"><div class="track-row-actions">${typeof trackTagControls === "function" ? trackTagControls(album, t) : ""}${quickAddButton(album.id, t)}${queueButton(album.id, t)}${heartButton(t)}</div></td></tr>`).join("")).join("")}
-    </tbody></table>`;
+    </tbody></table>${moreByArtist(album, ids)}`;
   if (typeof syncHistory === "function") syncHistory();
   markPlaying();
   renderAlbumLyricsCheck();
   restoreAlbumLyrics();
   if (typeof loadGuideAlbumNotes === "function") loadGuideAlbumNotes();
   if (typeof renderAlbumInformation === "function") renderAlbumInformation(informationFocus);
+}
+
+// fork v143: other albums by this album artist, from the library already loaded (no extra reads).
+const MORE_BY_ARTIST = 12;
+function moreByArtist(album, ids) {
+  const name = album.artist, here = new Set(ids.map(String));
+  const others = name ? albumShelf().filter(a => albumHasArtist(a, name) && !itemIds(a).some(id => here.has(String(id))))
+    .sort((a, b) => (Number(b.year) || 0) - (Number(a.year) || 0) || foldText(a.name).localeCompare(foldText(b.name))) : [];
+  if (!others.length) return "";
+  return `<section class="more-by-artist" aria-label="More by ${escapeHtml(name)}"><div class="tracks-heading"><h2>More by ${escapeHtml(name)}</h2>
+    <button type="button" class="text-action" data-artist="${escapeHtml(name)}">See all ${others.length + 1} albums</button></div>
+    <div class="album-grid">${others.slice(0, MORE_BY_ARTIST).map(browseAlbumCard).join("")}</div></section>`;
 }
 
 document.addEventListener("click", event => {

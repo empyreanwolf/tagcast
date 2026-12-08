@@ -3954,6 +3954,33 @@ test("Now playing escapes metadata and has no route, queue jumping works, and Cl
   assert.equal(p.nodes.get("#now-playing-panel").hidden, true);
 });
 
+test('fork v143: the queue can clear just the rest, groups songs of one album under a cover, and jumps to the current song', async () => {
+  const p = livePage(); await settle();
+  p.run('$("#now-playing-panel").hidden = true');
+  p.run('playTracks(state.details.get("1"), "100")');
+  await p.nodes.get("#player-queue").emit("click");
+  const total = p.run('player.queue.length');
+  assert.ok(total >= 2);
+  // one header per run of songs from the same album; every song keeps its own row
+  const html = p.nodes.get("#now-playing-list").innerHTML;
+  assert.equal((html.match(/data-queue-row=/g) || []).length, total);
+  assert.equal((html.match(/queue-group/g) || []).length, 1);
+  p.run('appendToQueue(state.details.get("2"))');
+  assert.equal((p.nodes.get("#now-playing-list").innerHTML.match(/class="queue-group/g) || []).length, 2);
+  // Jump to current scrolls the playing row into view; Follow keeps doing it
+  const calls = [];
+  p.run('$("#now-playing-list").querySelector = sel => ({scrollIntoView: o => globalThis.__scrolled.push(sel)})'.replace('globalThis.__scrolled', '__scrolled'));
+  p.run('globalThis.__scrolled = []'); p.run('var __scrolled = globalThis.__scrolled');
+  await p.nodes.get("#queue-jump").emit("click");
+  assert.ok(p.json('globalThis.__scrolled').length >= 1);
+  // Clear the rest keeps the playing song and drops what follows
+  assert.equal(p.nodes.get("#queue-clear-rest").disabled, false);
+  await p.nodes.get("#queue-clear-rest").emit("click");
+  assert.equal(p.run('player.queue.length'), 1);
+  assert.equal(p.run('player.index'), 0);
+  assert.equal(p.nodes.get("#queue-clear-rest").disabled, true);
+});
+
 function queueRemoveControl(p, index) {
   p.run(`$("#test-queue-remove").dataset = {queueRemove: ${JSON.stringify(String(index))}, queueRevision: String(nowPlayingRows.revision)}`);
   return p.nodes.get("#test-queue-remove");
@@ -9626,6 +9653,21 @@ test('fork v142: a track artist who is also an album artist opens the same profi
   assert.equal(p.run('state.screen'), 'browse');
 });
 
+test('fork v143: an album page offers More by this artist, from the library, and nothing when there is no other album', async () => {
+  const p = livePage(); await settle();
+  const pair = p.json(`(() => { const by = new Map(); for (const a of albumShelf()) by.set(a.artist, [...(by.get(a.artist) || []), a]);
+    const many = [...by].find(([, list]) => list.length >= 2), spare = [...by].find(([name]) => name !== many[0]);
+    const solo = spare[1][0]; for (const a of [state.albums.find(x => x.id === solo.id), state.details.get(String(solo.id))]) if (a) a.artist = "Solo Test Artist";
+    return {artist: many[0], first: many[1][0].id, other: many[1][1].name, solo: solo.id}; })()`);
+  await p.run(`openAlbum(${JSON.stringify(pair.first)})`); await settle();
+  const html = p.nodes.get('#album-page').innerHTML;
+  assert.match(html, /More by /);
+  assert.ok(html.includes(pair.other), 'the other album is listed');
+  assert.match(html, /data-artist=/);
+  await p.run(`openAlbum(${JSON.stringify(pair.solo)})`); await settle();
+  assert.doesNotMatch(p.nodes.get('#album-page').innerHTML, /More by /);
+});
+
 test('fork v33: two albums by one artist merge through the review dialog, by drag or selection', async () => {
   const p = livePage(); await settle();
   const artist = p.run(`(() => { const counts = new Map(); for (const a of albumShelf()) counts.set(a.artist, (counts.get(a.artist) || 0) + 1);
@@ -11652,6 +11694,69 @@ test("fork v76: Favourites Play and Shuffle play queue every favourite from all 
   assert.equal(p.json("player.queue.length"), ids.length);
   assert.equal(p.run("player.shuffle"), true);
   assert.equal(p.run("favourites.playing"), "");
+});
+
+test("fork v143: Recently played has Play and Shuffle play for every recent track, across pages", async () => {
+  const p = livePage(); await settle();
+  p.run("playReporting.enabled = true");
+  const ids = p.json("[...state.details.values()].flatMap(a => a.tracks.map(t => ({id: String(t.id), album_id: String(a.id), title: t.title})))").slice(0, 5);
+  const asked = [];
+  p.setFetch(async url => {
+    asked.push(url);
+    assert.match(url, /^\/api\/recently-played\?/);
+    const offset = Number(new URL(url, "http://test").searchParams.get("offset"));
+    return {ok: true, json: async () => ({enabled: true, available: true, tracks: ids.slice(offset, offset + 200), total: ids.length, offset})};
+  });
+  p.run("showRecentlyPlayed(0)"); await settle();
+  assert.equal(p.nodes.get("#recently-played-shuffle").disabled, false);
+  await p.run("playRecentlyPlayed(false)"); await settle();
+  assert.deepEqual(p.json("player.queue.map(t => t.id)"), ids.map(r => r.id));
+  assert.equal(p.run("player.shuffle"), false);
+  await p.nodes.get("#recently-played-shuffle").emit("click"); await settle();
+  assert.equal(p.json("player.queue.length"), ids.length);
+  assert.equal(p.run("player.shuffle"), true);
+  assert.equal(p.run("recentlyPlayed.playing"), "");
+});
+
+test("fork v143: the Tracks page sorts by date added, lists without a search then, and plays or shuffles what it shows", async () => {
+  const p = livePage(); await settle();
+  const ids = p.json("[...state.details.values()].flatMap(a => a.tracks.map(t => ({id: String(t.id), album_id: String(a.id), title: t.title, artist: t.artist, album: a.name, performers: [], composers: [], length: 100, uploaded_at: '2026-12-01'})))").slice(0, 4);
+  const asked = [];
+  p.setFetch(async url => {
+    asked.push(url);
+    assert.match(url, /^\/api\/tracks\?/);
+    return {ok: true, json: async () => ({tracks: ids, total: ids.length})};
+  });
+  p.run("showTracks(0)"); await settle();
+  assert.equal(asked.length, 0, "no search and the default order: nothing is read");
+  assert.equal(p.nodes.get("#tracks-play").disabled, true);
+  p.nodes.get("#tracks-sort").value = "newest"; await p.nodes.get("#tracks-sort").emit("change", {target: p.nodes.get("#tracks-sort")}); await settle();
+  assert.ok(asked.some(u => /sort=newest/.test(u)), "the sort goes to the server");
+  assert.doesNotMatch(p.nodes.get("#tracks-list").innerHTML, /Type at least two letters/);
+  assert.equal(p.nodes.get("#tracks-play").disabled, false);
+  await p.run("playTrackResults(false)"); await settle();
+  assert.deepEqual(p.json("player.queue.map(t => t.id)"), ids.map(r => r.id));
+  assert.equal(p.run("player.shuffle"), false);
+  await p.nodes.get("#tracks-shuffle").emit("click"); await settle();
+  assert.equal(p.json("player.queue.length"), ids.length);
+  assert.equal(p.run("player.shuffle"), true);
+});
+
+test("fork v143: Daily Digest starts with Recently added and Random picks from the library, and Reshuffle redraws the picks", async () => {
+  const p = livePage(); await settle();
+  p.run(`state.albums.forEach((a, i) => { a.uploaded_at = "2026-11-" + String(10 + i).padStart(2, "0"); })`);
+  const newest = p.json("[...state.albums].sort((a, b) => b.uploaded_at.localeCompare(a.uploaded_at))[0].name");
+  p.run("digestView.picks = null; showDigest()"); await settle();
+  const html = p.nodes.get("#digest-library").innerHTML;
+  assert.match(html, /Recently added/);
+  assert.match(html, /Random picks/);
+  assert.ok(html.indexOf(newest) > -1 && html.indexOf(newest) < html.indexOf("Random picks"), "the newest album leads Recently added");
+  assert.match(html, /data-digest-reshuffle/);
+  const before = p.run("digestView.picksRevision");
+  await p.click({"[data-digest-reshuffle]": {dataset: {digestReshuffle: ""}}});
+  assert.equal(p.run("digestView.picksRevision"), before + 1);
+  p.run("digestView.picks = null; digestView.picksFor = null; state.albums = []; renderDigest()");
+  assert.equal(p.nodes.get("#digest-library").innerHTML, "");
 });
 
 // -- fork v76: Sonora look ------------------------------------------------------------------

@@ -1438,3 +1438,8 @@ ul.dl-failed>li{border:1px solid #d9a39c;border-radius:8px;padding:10px 12px;mar
 .cover-fix-choice { width: 140px; margin: 0; font-size: 0.85rem; }
 .cover-fix-choice img { width: 120px; height: 120px; object-fit: cover; border-radius: 6px; display: block; margin-bottom: 4px; }
 .artist-featured{margin:26px 0 8px}.artist-featured .featured-heading{font-size:calc(18px*var(--ts));margin:0 0 12px}.artist-featured .featured-heading .muted{font-size:calc(13px*var(--ts));font-weight:400;margin-left:6px}
+.queue-tools{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:6px;font-size:calc(12px*var(--ts))}.queue-follow{display:flex;align-items:center;gap:6px;color:var(--muted)}
+.queue-group{display:flex;align-items:center;gap:10px;padding:14px 10px 4px;list-style:none}.queue-group .qg-cover{width:36px;flex:none}.queue-group .qg-cover .cover{width:36px;height:36px}.queue-group .qg-name{min-width:0}.queue-group .qg-name strong,.queue-group .qg-name small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:calc(12px*var(--ts))}.queue-group .qg-name small{color:var(--muted)}
+.now-playing-footer #queue-clear-rest{margin-bottom:8px}
+@media(max-width:760px){.now-playing-panel{width:100%}}
+.more-by-artist{margin:34px 0 8px}

@@ -946,15 +946,17 @@ class Studio:
             raise ApiError("Choose between 1 and 500 albums.")
         return [library.album_view(number(i)) for i in ids]
 
-    def search_tracks(self, query):
+    def search_tracks(self, query, sort="album"):
         query = str(query or "").strip()
         if len(query) > 200:
             raise ApiError("Use a shorter search.")
+        if sort not in ("album", "newest", "oldest"):
+            raise ApiError("Choose album order, newest or oldest.")
         with self.lock:
             library = self.library
         if library is None:
             library, _ = self._current(self._require_client())
-        return library.search_tracks(query)
+        return library.search_tracks(query, sort=sort)
 
     def favourites(self, query="", offset="0", limit="50"):
         query = str(query or "").strip()

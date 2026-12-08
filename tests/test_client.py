@@ -1122,6 +1122,9 @@ class ClientTests(unittest.TestCase):
                          [("900", "Hounds of Love"), ("901", "Hounds of Love"), ("903", "The Dreaming")])
         self.assertEqual(studio.search_tracks("old deleted")["total"], 0)  # in the trash
         self.assertEqual(studio.search_tracks("")["tracks"], [])
+        self.assertGreater(len(studio.search_tracks("", sort="newest")["tracks"]), 0)  # fork v143: browse by date added
+        with self.assertRaises(client.ApiError):
+            studio.search_tracks("kate", sort="sideways")
         with self.assertRaises(client.ApiError):
             studio.search_tracks("x" * 201)
 

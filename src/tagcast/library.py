@@ -668,16 +668,25 @@ class Library:
             self._genre_labels = [{**item, "albums": len(item["albums"])} for item in labels.values()]
         return self._genre_labels
 
-    def search_tracks(self, query, limit=MAX_TRACK_RESULTS):
+    def search_tracks(self, query, limit=MAX_TRACK_RESULTS, sort="album"):
         """Active tracks whose title, artist, album or composers hold every word of the query,
-        in album order. The search text is worked out once per library copy."""
+        in album order. The search text is worked out once per library copy.
+
+        fork v143: sort="newest" / "oldest" orders them by upload date (tracks without a date last),
+        and then an empty query lists every track."""
         words = fold(query).split()
-        if not words:
+        dated = sort in ("newest", "oldest")
+        if not words and not dated:
             return {"tracks": [], "total": 0}
         if self._search is None:
             self._search = self._search_index()
         found = [(track_id, album_id) for haystack, track_id, album_id in self._search
                  if all(word in haystack for word in words)]
+        if dated:
+            stamp = lambda f: uploaded_at(self.tracks[f[0]])
+            dateless = [f for f in found if not stamp(f)]
+            dated_rows = sorted((f for f in found if stamp(f)), key=lambda f: (stamp(f), f[0]), reverse=sort == "newest")
+            found = dated_rows + dateless
         return {"tracks": [self.track_row(*f) for f in found[:limit]], "total": len(found)}
 
     def _search_index(self):
@@ -720,6 +729,7 @@ class Library:
             "length": number(track.get("length")),
             "format": FORMATS.get(text(track.get("type")).strip().lower(), ""),
             "rating": number(track.get("rating")),
+            "uploaded_at": uploaded_at(track),
         }
 
     def _build_browse_tracks(self):

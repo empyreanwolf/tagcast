@@ -316,7 +316,7 @@ document.addEventListener("click", event => {
 // It is an ordered list of recent tracks, not a timestamped log of every play.
 const recentlyPlayed = {rows: [], total: 0, available: false, page: 0,
   pageSize: [50, 100, 200].includes(storedPageSize("tagcast-recently-played-per-page")) ? storedPageSize("tagcast-recently-played-per-page") : DEFAULT_PAGE_SIZE,
-  request: 0, details: null, loading: false, error: ""};
+  request: 0, details: null, loading: false, error: "", playing: ""};
 let recentlyPlayedTimer;
 
 function resetRecentlyPlayed() {
@@ -364,6 +364,7 @@ function renderRecentlyPlayed() {
   if (live() && playReporting.enabled && !state.loading && !recentlyPlayed.loading
       && recentlyPlayed.details !== state.details) { loadRecentlyPlayed(); return; }
   $("#recently-played-per-page").value = String(recentlyPlayed.pageSize);
+  updateRecentlyPlayedPlayButtons();
   $("#recently-played-refresh").disabled = !live() || !playReporting.enabled || state.loading || recentlyPlayed.loading;
   $("#recently-played-results").textContent = recentlyPlayed.loading ? "Checking iBroadcast’s recent tracks…"
     : recentlyPlayed.available ? `${recentlyPlayed.total.toLocaleString("en")} ${recentlyPlayed.total === 1 ? "track" : "tracks"} · most recent first` : "";
@@ -379,6 +380,51 @@ function renderRecentlyPlayed() {
   markPlaying();
   if (typeof syncHistory === "function") syncHistory();
 }
+
+// Play / Shuffle play (fork v143): every recent track that matches the search, across all pages, in one queue.
+function updateRecentlyPlayedPlayButtons() {
+  const off = !live() || !playReporting.enabled || state.loading || recentlyPlayed.loading || recentlyPlayed.playing
+    || !recentlyPlayed.total || Boolean(recentlyPlayed.error);
+  for (const id of ["#recently-played-play", "#recently-played-shuffle"]) $(id).disabled = off;
+  $("#recently-played-play").textContent = recentlyPlayed.playing === "play" ? "Loading…" : "▶ Play";
+  $("#recently-played-shuffle").textContent = recentlyPlayed.playing === "shuffle" ? "Shuffling…" : "🔀 Shuffle play";
+}
+
+async function playRecentlyPlayed(shuffle) {
+  if (!live() || state.loading || recentlyPlayed.playing || !recentlyPlayed.total) return;
+  if (typeof localPlaybackAllowed === "function" && !localPlaybackAllowed()) { toast("Use Devices to control the connected queue."); return; }
+  cancelRandomPlay();
+  const request = ++player.randomRequest, epoch = ++player.epoch, details = state.details, query = $("#recently-played-search").value.trim();
+  recentlyPlayed.playing = shuffle ? "shuffle" : "play"; updateRecentlyPlayedPlayButtons();
+  try {
+    const rows = [];
+    for (let offset = 0; ; offset += 200) {
+      const data = await api(`/api/recently-played?q=${encodeURIComponent(query)}&offset=${offset}&limit=200`);
+      rows.push(...(data.tracks || []));
+      if (!(data.tracks || []).length || rows.length >= (data.total || 0)) break;
+    }
+    const discs = await albumDetails([...new Set(rows.map(r => String(r.album_id)))]);
+    if (request !== player.randomRequest || epoch !== player.epoch || details !== state.details || !live()) return;
+    const byAlbum = new Map(discs.map(d => [String(d.id), d]));
+    const tracks = rows.flatMap(row => {
+      const disc = byAlbum.get(String(row.album_id)), track = disc?.tracks.find(t => String(t.id) === String(row.id));
+      return track ? queueTracks(disc, [track]) : [];
+    });
+    if (!tracks.length) throw Error("None of the recent tracks can be played.");
+    if (shuffle) smartShuffle(tracks);
+    player.shuffle = shuffle; player.queue = tracks;
+    if (typeof gaplessAlbumQueue === "function") gaplessAlbumQueue(player.queue, false);
+    player.index = 0;
+    playCurrent();
+    toast(`${shuffle ? "Shuffling" : "Playing"} ${tracks.length} recent ${tracks.length === 1 ? "song" : "songs"}`);
+  } catch (error) {
+    if (request === player.randomRequest) toast(`Could not play the recent tracks: ${error.message}`);
+  } finally {
+    recentlyPlayed.playing = ""; updateRecentlyPlayedPlayButtons();
+  }
+}
+$("#recently-played-play").addEventListener("click", () => playRecentlyPlayed(false));
+$("#recently-played-shuffle").addEventListener("click", () => playRecentlyPlayed(true));
 
 function showRecentlyPlayed(page = recentlyPlayed.page) {
   clearTimeout(recentlyPlayedTimer);

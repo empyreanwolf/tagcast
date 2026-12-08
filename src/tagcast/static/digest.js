@@ -46,7 +46,29 @@ function digestPrefetch() {
   digestLoad().catch(() => {});
 }
 
+// fork v143: the top of the page comes from the library already loaded (no reads): the newest uploads and a random draw of albums.
+const DIGEST_SHELF = 12;
+Object.assign(digestView, {picks: null, picksFor: null, picksRevision: 0});
+
+function digestPicks() {
+  if (digestView.picks && digestView.picksFor === state.albums) return digestView.picks;
+  const ids = shuffledAlbumIds(albumShelf()).slice(0, DIGEST_SHELF);
+  digestView.picks = ids; digestView.picksFor = state.albums;
+  return ids;
+}
+
+function digestLibraryHtml() {
+  const shelf = albumShelf();
+  if (!shelf.length || state.loading) return "";
+  const newest = shelf.filter(a => a.uploaded_at).sort((a, b) => String(b.uploaded_at).localeCompare(String(a.uploaded_at))).slice(0, DIGEST_SHELF);
+  const byId = new Map(shelf.map(a => [a.id, a])), picks = digestPicks().map(id => byId.get(id)).filter(Boolean);
+  const row = list => `<div class="album-grid">${list.map(browseAlbumCard).join("")}</div>`;
+  return `${newest.length ? `<div class="dl-card"><h2>Recently added</h2>${row(newest)}</div>` : ""}
+    <div class="dl-card"><h2>Random picks <button type="button" class="button small" data-digest-reshuffle>🔀 Reshuffle</button></h2>${row(picks)}</div>`;
+}
+
 function renderDigest() {
+  $("#digest-library").innerHTML = digestLibraryHtml();
   const d = digestView.data;
   $("#digest-content").innerHTML = d ? digestBodyHtml(d) : `<p class="muted">Loading…</p>`;
 }
@@ -156,6 +178,9 @@ function digestRecommendationHtml(source, label, section) {
 }
 
 document.addEventListener("click", event => {
+  if (event.target.closest?.("[data-digest-reshuffle]")) {
+    digestView.picks = null; digestView.picksRevision += 1; renderDigest(); return;
+  }
   const target = event.target;
   if (target.closest("#show-digest")) { showDigest(); return; }
   if (!target.closest("#digest-page")) return;

@@ -132,6 +132,22 @@ class SummaryTests(unittest.TestCase):
                 self.assertEqual(library.track_view(100)["uploaded_on"], day[:10])
                 self.assertEqual(library.album_summary(10)["uploaded_at"], expected)
 
+    def test_track_search_can_sort_by_date_added_and_browse_without_a_query(self):
+        data = raw()
+        rows = data["library"]["tracks"]
+        rows["map"].update({"uploaded_on": 8, "uploaded_time": 9})
+        rows["100"].extend(["2026-10-01", "10:00:00"])
+        rows["101"].extend(["2026-12-01", "08:00:00"])
+        rows["102"].extend(["2026-11-01", "09:00:00"])
+        rows["104"].extend(["2026-09-01", "09:00:00"])
+        library = Library(data)
+        self.assertEqual([t["id"] for t in library.search_tracks("", sort="newest")["tracks"]], ["101", "102", "100", "104"])
+        self.assertEqual([t["id"] for t in library.search_tracks("", sort="oldest")["tracks"]], ["104", "100", "102", "101"])
+        self.assertEqual([t["id"] for t in library.search_tracks("song", sort="newest")["tracks"]], ["101", "100"])
+        self.assertEqual(library.search_tracks("", sort="newest")["tracks"][0]["uploaded_at"], "2026-12-01T08:00:00")
+        self.assertEqual(library.search_tracks("")["tracks"], [])  # the default still needs words
+        self.assertEqual([t["id"] for t in library.search_tracks("song")["tracks"]], ["100", "101"])
+
     def test_file_formats_reuse_stored_types_in_details_search_favourites_and_cache(self):
         for mime, expected in [("audio/flac", "FLAC"), ("audio/x-flac", "FLAC"),
                                (" Audio/MPEG ", "MP3"), ("audio/mp3", "MP3"),
@@ -554,7 +570,7 @@ class SearchTests(unittest.TestCase):
         self.assertEqual(kyrie, {"id": "4", "album_id": "11", "title": "Kyrie", "artist": "Choir",
                                  "performers": [{"id": "6", "name": "Choir"}],
                                  "composers": ["Bach"], "album": "Mass", "disc": 2, "track": 1,
-                                 "year": 1749, "length": 300, "format": "", "rating": 0})
+                                 "year": 1749, "length": 300, "format": "", "rating": 0, "uploaded_at": ""})
         self.assertEqual(library.search_tracks("army")["tracks"][0]["year"], 1995)  # album year
         capped = library.search_tracks("o", limit=2)
         self.assertEqual((len(capped["tracks"]), capped["total"]), (2, 4))
