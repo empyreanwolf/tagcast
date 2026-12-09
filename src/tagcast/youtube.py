@@ -261,9 +261,17 @@ def clean_video(video):
     return " ".join(value.split())
 
 
+# fork v148: "O.S.T.R. (Beat Brother) ft. Royce da 5'9" - Eyes Wide Open": the main artist, then the guest, then the song
+_GUEST_THEN_SONG = re.compile(r"(?i)^(?P<main>.+?)\s*[\(\[]?\s*(?:ft\.?|feat\.?|featuring)\s+(?P<guest>[^\-\u2013\u2014]+?)\s*[\)\]]?\s+[\-\u2013\u2014]\s+(?P<song>\S.*)$")
+
+
 def score_video(entry, artist, title, want_seconds=0):
     """How well one search result is the official audio of this song: 0 means not usable."""
     video = str(entry.get("title") or "")
+    credit = _GUEST_THEN_SONG.match(video)
+    song_part = ""
+    if credit and mentions(credit.group("guest"), artist):  # this artist is the guest: the song is what follows the dash
+        song_part = credit.group("song")
     channel = str(entry.get("channel") or entry.get("uploader") or "")
     seconds = entry.get("duration") or 0
     title = tidy_title(title)
@@ -287,7 +295,7 @@ def score_video(entry, artist, title, want_seconds=0):
                 return 0.0
     # "Artist - Title (Official Audio)": compare the title part only. v72: 【album】, a track number and
     # "Feat. …" are not part of the title, and the artist may be written in any of its parts.
-    cleaned = re.sub(r"(?i)\(?\[?\s*(official\s*)?(audio|video|music video|lyric video|lyrics|visualizer|hd|4k)\s*\)?\]?", " ", clean_video(video))
+    cleaned = re.sub(r"(?i)\(?\[?\s*(official\s*)?(audio|video|music video|lyric video|lyrics|visualizer|hd|4k)\s*\)?\]?", " ", clean_video(song_part or video))
     for part in artist_parts(artist):
         cleaned = re.sub(re.escape(part), " ", cleaned, flags=re.IGNORECASE)
     cleaned = cleaned.replace("-", " ").replace("–", " ").replace("|", " ")
@@ -805,7 +813,7 @@ class YouTube(YtdlpWorker):
             if found:
                 break
         if not found:  # fork v94: the artist's "Topic" channel, and the album's own name ("Phoenix (feat. …)")
-            queries = [f"{artist} {title} - Topic"]
+            queries = [f"{artist} {title} - Topic", f"{title} ft. {artist}"]  # fork v148: a song credited to someone else, this artist featured
             album_name = strip_edition(album) if album else ""
             if album_name and fold(album_name) != fold(plain_title(title)):
                 queries.append(f"{title} {album_name} {artist}")

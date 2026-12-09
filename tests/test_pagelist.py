@@ -114,6 +114,14 @@ class FlowTests(unittest.TestCase):
         self.assertEqual({k: v for k, v in albums[0].items() if k != "origin"}, {"title": "Nothing", "status": "missing", "deezer_id": None})
         self.assertEqual(albums[0]["origin"], "page https://example.com/x · row “Nobody - Nothing (2024)”", "the log can say which row asked")
         self.assertEqual(Studio.found_via.got[-1], ("Page: https://example.com/x", [{"artist": "Nobody", "title": "Nothing", "kind": "album"}]))
+        # fork v148: a two-sided title from a page row (no release type) is a 12-inch and is left out, a song row is not
+        job["items"].extend([{"id": "8", "artist": "black rob", "album": "I Dare You / Ain't No Stoppin'", "year": "", "raw": "x", "song": False, "status": "new"},
+                             {"id": "9", "artist": "Nobody", "album": "Real Album", "year": "", "raw": "y", "song": False, "status": "new"}])
+        result = pl.get(first["id"], ["8", "9"])
+        self.assertEqual((result["queued"], result["skipped_vinyl"]), (1, 1))
+        self.assertEqual(Studio.discography.got[-1][1][0]["title"], "Real Album")
+        with self.assertRaisesRegex(pagelist.PageError, "Vinyl releases are left out"):
+            pl.get(first["id"], ["8"])
         with self.assertRaises(pagelist.PageError):
             pl.get(first["id"], [])
 

@@ -26,6 +26,7 @@ from urllib.parse import urlparse
 import requests
 
 from . import artist_match as match
+from . import vinyl
 from .library import LibraryError
 from .sources import SourceError
 
@@ -550,6 +551,12 @@ class PageList:
         chosen = [i for i in job["items"] if i["id"] in wanted and i["album"]]
         if not chosen:
             raise PageError("Tick at least one album.")
+        # fork v148: a page row has no release type, so a two-sided "A / B" title (a 12-inch) or a vinyl marker is judged as a single
+        kept = [i for i in chosen if i.get("song") or not vinyl.is_vinyl(i["album"], "single")]
+        skipped_vinyl = len(chosen) - len(kept)
+        if not kept:
+            raise PageError("Vinyl releases are left out.")
+        chosen = kept
         self.studio.found_via.record(  # fork v144
             "Page: " + (job.get("source") or "pasted text"),
             [{"artist": i["artist"], "title": i["album"], "kind": "song" if i.get("song") else "album"} for i in chosen])
@@ -563,7 +570,7 @@ class PageList:
                 albums.append({"title": i["album"], "status": "partly" if i["status"] == "partly" else "missing", "deezer_id": i.get("deezer_id"),
                                "origin": origin})
         jobs = [self.studio.discography.get(artist, albums, songs)["id"] for artist, (albums, songs) in by_artist.items()]
-        return {"queued": len(chosen), "jobs": jobs}
+        return {"queued": len(chosen), "jobs": jobs, "skipped_vinyl": skipped_vinyl}
 
     def get_status(self, job_ids):
         out = []

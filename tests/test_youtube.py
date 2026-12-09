@@ -10,6 +10,30 @@ def video(title, channel, seconds=200, vid="abc"):
     return {"id": vid, "title": title, "channel": channel, "duration": seconds}
 
 
+class V148FeatureCreditTests(unittest.TestCase):
+    ARTIST, TITLE = "Royce Da 5'9\"", "Eyes Wide Open"
+
+    def test_a_title_that_credits_the_main_artist_first_still_matches_the_featured_artist(self):
+        from tagcast.youtube import score_video
+        fan = video("O.S.T.R. (Beat Brother) ft. Royce da 5'9\" - Eyes Wide Open", "Pawe\u0142 Nowak", 188)
+        self.assertGreater(score_video(fan, self.ARTIST, self.TITLE), 0)
+        for bad in ["O.S.T.R. ft. Royce da 5'9\" - Another Song",             # a different song with the same guest
+                    "O.S.T.R. ft. Royce da 5'9\" - Eyes Wide Open (Live)",     # a version word on one side only
+                    "O.S.T.R. ft. Someone Else - Eyes Wide Open"]:             # the artist is not even the guest
+            self.assertEqual(score_video(video(bad, "Pawe\u0142 Nowak", 188), self.ARTIST, self.TITLE), 0.0, bad)
+
+    def test_the_search_also_tries_the_title_with_the_guest_credit(self):
+        queries = []
+
+        def search(q, playlists=False):
+            queries.append(q)
+            return [video("O.S.T.R. (Beat Brother) ft. Royce da 5'9\" - Eyes Wide Open", "Pawe\u0142 Nowak", 188, vid="fan")] if "ft." in q else []
+        studio = LocalStudio()
+        studio.youtube = YouTube(studio, search=search, fetch_audio=lambda *a: None)
+        found = studio.youtube.find_song(self.ARTIST, self.TITLE)
+        self.assertEqual(found and found["id"], "fan")
+
+
 class ScoringTests(unittest.TestCase):
     def test_the_topic_channel_audio_wins_over_a_video_and_a_cover(self):
         entries = [video("Coldplay - Yellow (Official Video)", "Coldplay", vid="v1"),
