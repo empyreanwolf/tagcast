@@ -12623,3 +12623,21 @@ test("fork v146: Settings says when a cookies.txt was found by itself, and where
   p.run(`youtubeView.status = {${base}, cookies_ok:false, cookies_auto:""}`);
   assert.match(p.run("youtubeSettingsHtml()"), /No cookies set\. Or leave a cookies\.txt in the Tagcast folder/);
 });
+
+test("fork v149: the split preview can be cancelled, and the link and tracklist stay for another try", async () => {
+  const p = livePage(); await settle();
+  p.run(`vsplitView.url = "https://youtu.be/x"; vsplitView.tracklist = "Intro 1:00"; vsplitView.id = "p1"; vsplitView.error = "old";
+    vsplitView.plan = {id: "p1", state: "ready", album: "A", album_artist: "B", duration: 360, gaps: 0, cuts: [
+    {title: "Intro", start: 0, source: "anchor", on: true, length: 60, hint: null}, {title: "Song A", start: 60, source: "gap", on: true, length: 120, hint: null}]}`);
+  assert.match(p.run("videoSplitHtml()"), /data-vsplit-cancel/);
+  await p.click({"#downloads-page": {}, "[data-vsplit-cancel]": {}});
+  assert.equal(p.run("vsplitView.plan"), null);
+  assert.equal(p.run("vsplitView.id"), "");
+  assert.equal(p.run("vsplitView.error"), "");
+  assert.equal(p.run("vsplitView.url"), "https://youtu.be/x");
+  assert.doesNotMatch(p.run("videoSplitHtml()"), /Split into/);
+  p.run(`vsplitView.id = "p2"; vsplitView.plan = {state: "running", note: "Reading the video…"}`);  // while it is still reading the video
+  assert.match(p.run("videoSplitHtml()"), /data-vsplit-cancel/);
+  p.run("splitCancel()");
+  assert.equal(p.run("vsplitView.plan"), null);
+});

@@ -35,9 +35,10 @@ function videoSplitHtml() {
       <div class="dl-actions"><label>Album <input class="dl-path" data-vsplit-field="album" value="${escapeHtml(v.album || plan.album)}"></label>
         <label>Artist <input class="dl-path" data-vsplit-field="artist" value="${escapeHtml(v.artist || plan.album_artist)}"></label>
         <label>Year <input class="dl-path" size="4" maxlength="4" data-vsplit-field="year" value="${escapeHtml(v.year)}"></label>
-        <button type="button" class="button primary" data-vsplit-go ${v.busy || on < 2 ? "disabled" : ""}>⬇ Split into ${on} tracks</button></div>`;
+        <button type="button" class="button primary" data-vsplit-go ${v.busy || on < 2 ? "disabled" : ""}>⬇ Split into ${on} tracks</button>
+        <button type="button" class="button" data-vsplit-cancel>Cancel</button></div>`;
   } else if (plan?.state === "running") {
-    body = `<p class="muted" role="status">${escapeHtml(plan.note || "Working…")}</p>`;
+    body = `<p class="muted" role="status">${escapeHtml(plan.note || "Working…")} <button type="button" class="button" data-vsplit-cancel>Cancel</button></p>`;
   }
   return `<details class="dl-fold" ${plan || v.error ? "open" : ""}><summary>Split a long video by its tracklist</summary>
     <p class="muted">For a whole album or mixtape in one video. Paste the tracklist with lengths (a Discogs page copies fine). Tagcast finds each track's start by listening for the quiet gaps, then you check the times before it splits.</p>
@@ -47,6 +48,14 @@ function videoSplitHtml() {
     <div class="dl-actions"><label>Timing <select data-vsplit-field="method"><option value="tracklist" ${method === "tracklist" ? "selected" : ""}>Tracklist + quiet gaps</option><option value="youtube" ${method === "youtube" ? "selected" : ""}>YouTube's own times</option></select></label>
       <button type="button" class="button primary" data-vsplit-find ${v.busy || plan?.state === "running" ? "disabled" : ""}>Find the cuts</button></div>
     ${v.error ? `<p class="dl-have" role="alert">${escapeHtml(v.error)}</p>` : ""}${body}</details>`;
+}
+
+// fork v149: drop the preview (or stop waiting for the video to be read); the link and tracklist stay for another try.
+function splitCancel() {
+  const v = vsplitView;
+  clearTimeout(v.timer);
+  v.id = ""; v.plan = null; v.error = ""; v.busy = false;
+  if (state.screen === "downloads") renderDownloads();
 }
 
 async function splitFind() {
@@ -92,6 +101,7 @@ async function splitConfirm() {
 document.addEventListener("click", event => {
   if (event.target.closest?.("[data-vsplit-find]")) splitFind();
   else if (event.target.closest?.("[data-vsplit-go]")) splitConfirm();
+  else if (event.target.closest?.("[data-vsplit-cancel]")) splitCancel();
 });
 
 document.addEventListener("input", event => {  // typing never re-renders, so the box keeps focus
