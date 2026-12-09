@@ -12611,6 +12611,14 @@ test("fork v144: Found via names the list on the artist page, groups the lists o
   await p.run(`syncFoundVia("Chart: Deezer")`); await settle();
   assert.ok(sent.some(([u, b]) => /\/api\/found-via\/sync/.test(u) && /Chart: Deezer/.test(b)));
   assert.equal(p.run("foundVia.busy"), "");
+  assert.match(p.nodes.get("#toast").textContent, /Made .Found via: Chart: Deezer. with 5 songs/);
+  for (const [reply, expected] of [
+    [{playlists: [], summary: [{source: "Chart: Deezer", total: 20, found: 0, added: 0, missing: ["A \u2013 One", "B \u2013 Two"]}]}, /None of the 20 .*A \u2013 One/],
+    [{playlists: [], summary: [{source: "Chart: Deezer", total: 20, found: 14, added: 0, missing: ["C \u2013 Three"]}]}, /14 of 20.*already in the playlist.*C \u2013 Three/]]) {
+    p.setFetch(async () => ({ok: true, status: 200, json: async () => reply}));
+    await p.run(`syncFoundVia("Chart: Deezer")`); await settle();
+    assert.match(p.nodes.get("#toast").textContent, expected);
+  }
   p.run("applyFoundVia([])");
   assert.equal(p.nodes.get("#show-found-via").hidden, true, "no lists, no sidebar item");
 });

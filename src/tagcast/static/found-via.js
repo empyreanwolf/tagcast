@@ -52,13 +52,21 @@ function showFoundVia() {
   showScreen("found-via"); renderFoundViaPage(); window.scrollTo?.({top: 0});
 }
 
+function foundViaNothingNew(row) {
+  if (!row) return "Nothing from this list is in your library yet.";
+  const missing = row.missing?.length ? ` Not found: ${row.missing.join("; ")}${row.total - row.found > row.missing.length ? "…" : ""}.` : "";
+  return row.found
+    ? `${row.found} of ${row.total} are in your library and already in the playlist.${missing}`
+    : `None of the ${row.total} are in your library yet.${missing}`;
+}
+
 async function syncFoundVia(source) {
   if (foundVia.busy) return;
   foundVia.busy = source; renderFoundViaPage();
   try {
     const result = await api("/api/found-via/sync", {source});
     const made = (result.playlists || [])[0];
-    toast(result.error ? `Playlist not saved yet: ${result.error}` : made ? `${made.created ? "Made" : "Updated"} “Found via: ${source}” with ${made.added} songs.` : "Nothing from this list is in your library yet.");
+    toast(result.error ? `Playlist not saved yet: ${result.error}` : made ? `${made.created ? "Made" : "Updated"} “Found via: ${source}” with ${made.added} songs.` : foundViaNothingNew((result.summary || [])[0]));
   } catch (error) { toast(error.message); }
   finally { foundVia.busy = ""; renderFoundViaPage(); }
 }

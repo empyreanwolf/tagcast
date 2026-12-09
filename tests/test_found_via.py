@@ -112,7 +112,7 @@ class SyncTests(unittest.TestCase):
         fv = FoundVia(studio, scheduler=False)
         fv.record("Chart: Deezer", [item("Artist A", "Original"), item("Artist B", "Elsewhere", "song"), item("Nobody", "Not Here")])
         result = fv.sync()
-        self.assertEqual(result["playlists"], [{"source": "Chart: Deezer", "added": 3, "created": True}])
+        self.assertEqual(result["playlists"], [{"source": "Chart: Deezer", "added": 3, "created": True, "found": 2, "total": 3}])
         body = studio.collections.saved[0]
         self.assertEqual((body["action"], body["name"]), ("create", "Found via: Chart: Deezer"))
         self.assertEqual(sorted(body["tracks"]), ["100", "101", "102"])  # the album's active songs and the song; not the trashed one
@@ -125,9 +125,27 @@ class SyncTests(unittest.TestCase):
         self.assertEqual(fv.sync()["playlists"], [])  # nothing new: no write
         fv.record("Chart: Deezer", [item("Artist A", "Second by A")])
         result = fv.sync()
-        self.assertEqual(result["playlists"], [{"source": "Chart: Deezer", "added": 1, "created": False}])
+        self.assertEqual(result["playlists"], [{"source": "Chart: Deezer", "added": 1, "created": False, "found": 2, "total": 2}])
         self.assertEqual((studio.collections.saved[1]["action"], studio.collections.saved[1]["tracks"]), ("append", ["104"]))
         self.assertEqual(studio.collections.saved[1]["before_name"], "Found via: Chart: Deezer")
+
+    def test_it_uses_the_same_have_it_check_as_the_rest_of_tagcast_so_editions_still_count(self):
+        studio = Studio()
+        fv = FoundVia(studio, scheduler=False)
+        fv.record("Page: x", [item("artist a", "Original (Deluxe Edition)")])  # other case, another edition of the same album
+        result = fv.sync()
+        self.assertEqual(sorted(studio.collections.saved[0]["tracks"]), ["100", "101"])
+        self.assertEqual((result["playlists"][0]["added"], result["playlists"][0]["found"], result["playlists"][0]["total"]), (2, 1, 1))
+
+    def test_it_says_what_it_matched_and_what_it_could_not(self):
+        studio = Studio()
+        fv = FoundVia(studio, scheduler=False)
+        fv.record("Chart: Deezer", [item("Artist A", "Original"), item("Nobody", "Not Here")])
+        fv.sync()
+        again = fv.sync(only="Chart: Deezer", force=True)  # nothing new: it still reports the picture
+        self.assertEqual(again["summary"], [{"source": "Chart: Deezer", "total": 2, "found": 1, "added": 0, "missing": ["Nobody \u2013 Not Here"]}])
+        fv.record("Chart: Empty", [item("Nobody", "Nothing")])
+        self.assertEqual(fv.sync(only="Chart: Empty", force=True)["summary"][0]["found"], 0)
 
     def test_a_playlist_you_deleted_is_not_made_again_unless_you_ask(self):
         studio = Studio()

@@ -6,7 +6,7 @@ import re
 import threading
 
 from . import artist_match as match
-from .downloads import album_key, song_key
+from .downloads import HistoryIndex, LibraryIndex, album_key, check_item, close_title, song_key
 from .library import LibraryError
 
 log = logging.getLogger(__name__)
@@ -120,31 +120,35 @@ class FoundVia:
 
     @staticmethod
     def _tracks(library, items):
-        """Active library track ids that belong to the remembered items."""
-        by_artist = {}
-        for album_id, album in library.albums.items():
-            if album.get("trashed"):
-                continue
-            key = (match.match_key(library.artist_name(album.get("artist_id"))), album_key(album.get("name") or ""))
-            by_artist.setdefault(key, []).append(album_id)
-        songs = {}
-        for track_id, track in library.tracks.items():
-            if not track.get("trashed"):
-                key = (match.match_key(library.artist_name(track.get("artist_id"))), song_key(track.get("title") or track.get("name") or ""))
-                songs.setdefault(key, []).append(track_id)
-        found = []
+        """(track ids, how many items are in the library, names of those that are not). It uses the same have-it
+        check as the rest of Tagcast, so another edition, a different case or a small typo still counts."""
+        index = LibraryIndex(library)
+        history = HistoryIndex([])
+        found, hits, missing = [], 0, []
         for item in items:
-            artist = match.match_key(item["artist"])
-            if item["kind"] == "song":
-                found.extend(songs.get((artist, song_key(item["title"])), []))
+            result = check_item({"artist": item["artist"], "title": item["title"], "kind": item["kind"], "tracks": 0}, index, history)
+            owned = result["status"] in ("have", "partly") and result["you_have"]
+            ids = []
+            for hit in owned or []:
+                if not hit.get("album_id"):
+                    continue
+                album_tracks = library.active_track_ids(hit["album_id"])
+                if item["kind"] == "song":
+                    wanted = song_key(item["title"])
+                    ids += [t for t in album_tracks if song_key(library.tracks[t].get("title") or "") == wanted
+                            or close_title(item["title"], str(library.tracks[t].get("title") or ""))][:1]
+                else:
+                    ids += album_tracks
+            if ids:
+                hits += 1
+                found.extend(str(i) for i in ids)
             else:
-                for album_id in by_artist.get((artist, album_key(item["title"])), []):
-                    found.extend(library.active_track_ids(album_id))
-        return list(dict.fromkeys(str(i) for i in found))
+                missing.append(f"{item['artist']} \u2013 {item['title']}")
+        return list(dict.fromkeys(found)), hits, missing
 
     def sync(self, only=None, force=False):
         """Create or extend "Found via: <list>". Never recreates a playlist you deleted unless force is set."""
-        out, error = [], ""
+        out, summary, error = [], [], ""
         with self.lock:
             names = [only] if only else list(self.state["sources"])
         try:
@@ -154,7 +158,7 @@ class FoundVia:
                 entry = self.state["sources"].get(name)
                 if not entry:
                     continue
-                tracks = self._tracks(library, entry["items"])
+                tracks, hits, missing = self._tracks(library, entry["items"])
                 playlist = entry.get("playlist")
                 row = library.playlists.get(int(playlist)) if playlist and str(playlist).isdigit() else None
                 gone = bool(playlist) and row is None and library.playlists_loaded
@@ -164,6 +168,7 @@ class FoundVia:
                 if force and gone:
                     entry["synced"] = []
                 fresh = [t for t in tracks if t not in set(entry.get("synced") or [])]
+                summary.append({"source": name, "total": len(entry["items"]), "found": hits, "added": len(fresh), "missing": missing[:5]})
                 if not fresh:
                     entry["dirty"] = False
                     continue
@@ -179,12 +184,12 @@ class FoundVia:
                     created = True
                 entry["synced"] = list(dict.fromkeys([*(entry.get("synced") or []), *fresh]))
                 entry["dirty"] = False
-                out.append({"source": name, "added": len(fresh), "created": created})
+                out.append({"source": name, "added": len(fresh), "created": created, "found": hits, "total": len(entry["items"])})
         except LibraryError as exc:
             error = str(exc)
             log.info("found-via sync postponed: %s", exc)
         self._persist()
-        result = {"playlists": out}
+        result = {"playlists": out, "summary": summary}
         if error:
             result["error"] = error
         return result
