@@ -931,6 +931,14 @@ class Studio:
                 library, {entry["id"] for a in albums for entry in a["album_artists"] if entry["id"] != "0"})
         except LibraryError as error:
             artist_favourites = {"artists": None, "error": str(error)}
+        if not self.found_via.log_imported():  # fork v147: take back what the download log kept about pages, once
+            try:
+                current = activity.current()
+                if current is not None:
+                    self.found_via.import_log(current.disk_entries(), library.artist_names())
+                self.found_via.mark_log_imported()
+            except Exception:
+                log.exception("Could not read the download log for Found via")
         if self.found_via.auto_sync_due():  # fork v144: lists you found things on become playlists, in the background
             threading.Thread(target=self.found_via.sync, name="found-via", daemon=True).start()
         return {"albums": albums, "artists": library.artist_names(), "found_via": self.found_via.for_library(),

@@ -74,6 +74,38 @@ class RecordTests(unittest.TestCase):
         self.assertEqual(again.for_library(), [["Artist A", "Original", "album", "Chart: Deezer"]])
 
 
+def trail(kind, text, origin):
+    return {"cat": "downloads", "status": "ok", "title": f"Searched {kind} \u201c{text}\u201d \u2192 YouTube",
+            "detail": f"Search term: {text}\nAsked from: {origin}\n"}
+
+
+class LogBackfillTests(unittest.TestCase):
+    ARTISTS = ["Royce Da 5'9\"", "Artist A", "The Beatnuts"]
+
+    def test_page_requests_in_the_download_log_come_back_as_found_via(self):
+        fv = FoundVia(Studio(), scheduler=False)
+        entries = [
+            trail("album", "Royce da 5'9\" Layers", "page https://example.com/best \u00b7 row \u201cLayers / Royce\u201d"),
+            trail("song", "The Beatnuts Hot", "page pasted text \u00b7 row \u201cThe Beatnuts - Hot\u201d"),
+            trail("album", "Artist A Original", "Discography / top songs / wishlist"),  # no list named: nothing to recover
+            trail("album", "Unknown Person Thing", "page https://example.com/best \u00b7 row \u201cx\u201d"),  # artist not in the library
+            {"cat": "downloads", "title": "Saved something", "detail": ""},
+        ]
+        self.assertEqual(fv.import_log(entries, self.ARTISTS), 2)
+        self.assertEqual(sorted(fv.for_library()), [
+            ["Royce Da 5'9\"", "Layers", "album", "Page: https://example.com/best"],
+            ["The Beatnuts", "Hot", "song", "Page: pasted text"]])
+        self.assertEqual(fv.import_log(entries, self.ARTISTS), 0)  # running it again adds nothing
+
+    def test_the_longest_artist_name_wins_and_the_import_is_marked_done(self):
+        fv = FoundVia(Studio(), scheduler=False)
+        self.assertFalse(fv.log_imported())
+        fv.import_log([trail("album", "Artist A Band Live", "page p \u00b7 row \u201cr\u201d")], ["Artist A", "Artist A Band"])
+        self.assertEqual(fv.for_library()[0][:2], ["Artist A Band", "Live"])
+        fv.mark_log_imported()
+        self.assertTrue(FoundVia(fv.studio, scheduler=False).log_imported())
+
+
 class SyncTests(unittest.TestCase):
     def test_everything_found_in_the_library_goes_into_one_playlist_per_source(self):
         studio = Studio()

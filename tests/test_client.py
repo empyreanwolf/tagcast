@@ -467,6 +467,17 @@ class ClientTests(unittest.TestCase):
         studio.found_via.record("Chart: Deezer", [{"artist": "Artist A", "title": "Original", "kind": "album"}])
         self.assertEqual(studio.load_library()["found_via"], [["Artist A", "Original", "album", "Chart: Deezer"]])
 
+    def test_v147_first_library_load_takes_back_the_pages_the_download_log_kept(self):
+        from tagcast import activity
+        studio = self.connect()
+        activity.record("downloads", "ok", "Searched album \u201cKate Bush Hounds of Love\u201d \u2192 YouTube",
+                        detail="Search term: Kate Bush Hounds of Love\nAsked from: page https://example.com/best \u00b7 row \u201cHounds of Love / Kate Bush\u201d")
+        self.assertEqual(studio.load_library()["found_via"], [["Kate Bush", "Hounds of Love", "album", "Page: https://example.com/best"]])
+        self.assertTrue(studio.found_via.log_imported())
+        activity.record("downloads", "ok", "Searched album \u201cKate Bush The Dreaming\u201d \u2192 YouTube",
+                        detail="Search term: Kate Bush The Dreaming\nAsked from: page https://example.com/best \u00b7 row \u201cx\u201d")
+        self.assertEqual(len(studio.load_library()["found_via"]), 1)  # only once: later pages are recorded when you get them
+
     def test_library_is_downloaded_only_when_ibroadcast_changed(self):
         studio = self.connect()
         first = studio.load_library()

@@ -77,6 +77,28 @@ class ActivityLog:
                 self.next_id += 1
                 self.entries.append(entry)
 
+    def disk_entries(self):
+        """Every entry still on disk (all kept files, oldest first), not just the tail kept in memory."""
+        out = []
+        for n in range(KEEP_FILES - 1, 0, -1):
+            out += self._read_lines(self.path.with_name(f"{FILE}.{n}"))
+        return out + self._read_lines(self.path)
+
+    @staticmethod
+    def _read_lines(path):
+        rows = []
+        try:
+            for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+                try:
+                    entry = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(entry, dict):
+                    rows.append(entry)
+        except OSError:
+            pass
+        return rows
+
     def record(self, cat, status, title, detail="", source="", ms=None):
         entry = {"id": 0, "t": round(time.time(), 3), "cat": cat if cat in CATEGORIES else "app",
                  "status": status if status in STATUSES else "info", "title": _short(title, 300)}

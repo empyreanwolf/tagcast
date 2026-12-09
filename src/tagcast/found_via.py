@@ -2,6 +2,7 @@
 new-releases list) and keep one playlist per list, "Found via: <list>", of whatever of it is in your library."""
 
 import logging
+import re
 import threading
 
 from . import artist_match as match
@@ -73,6 +74,40 @@ class FoundVia:
             return [[i["artist"], i["title"], i["kind"], name]
                     for name, e in sorted(self.state["sources"].items(), key=lambda kv: kv[1].get("seq", 0))
                     for i in e["items"]]
+
+    # -- the download log ----------------------------------------------------------------------
+
+    _TRAIL = re.compile(r"^Searched (album|song) \u201c")
+    _PAGE = re.compile(r"Asked from: page (.+?) \u00b7 row \u201c")
+
+    def log_imported(self):
+        return bool(self.state.get("log_imported"))
+
+    def mark_log_imported(self):
+        with self.lock:
+            self.state["log_imported"] = True
+            self._persist()
+
+    def import_log(self, entries, artists):
+        """Take back what the download log kept: "From a page" requests wrote "Asked from: page <address> · row ...".
+        The log has the search term as one string (artist + title), so the artist is the longest library artist name it
+        starts with. Requests that named no list (charts, discography buttons) cannot be recovered."""
+        names = sorted({str(a) for a in artists or [] if a}, key=len, reverse=True)
+        found = {}
+        for entry in entries or []:
+            kind = self._TRAIL.match(str(entry.get("title") or ""))
+            page = self._PAGE.search(str(entry.get("detail") or ""))
+            term = re.search(r"^Search term: (.+)$", str(entry.get("detail") or ""), re.M)
+            if not (kind and page and term):
+                continue
+            text = term.group(1).strip()
+            for name in names:
+                if text.casefold().startswith(name.casefold() + " "):
+                    title = text[len(name):].strip()
+                    if title:
+                        found.setdefault("Page: " + page.group(1), []).append({"artist": name, "title": title, "kind": kind.group(1)})
+                    break
+        return sum(self.record(source, rows) for source, rows in found.items())
 
     # -- playlists -----------------------------------------------------------------------------
 
