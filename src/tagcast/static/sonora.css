@@ -88,7 +88,7 @@
 :root[data-look="sonora"] .track-edit{color:var(--sn-accent)}
 
 /* dialogs and menus */
-:root[data-look="sonora"] dialog{background:color-mix(in srgb,var(--sn-panel) 92%,transparent);backdrop-filter:blur(26px);border:1px solid rgba(255,255,255,.09);border-radius:20px;box-shadow:0 30px 120px #000c,0 0 80px color-mix(in srgb,var(--sn-accent) 10%,transparent)}
+:root[data-look="sonora"] dialog{background:color-mix(in srgb,var(--sn-panel) 92%,transparent);border:1px solid rgba(255,255,255,.09);border-radius:20px;box-shadow:0 30px 120px #000c,0 0 80px color-mix(in srgb,var(--sn-accent) 10%,transparent)}
 :root[data-look="sonora"] dialog::backdrop{background:#02060880;backdrop-filter:blur(8px)}
 :root[data-look="sonora"] .close{background:rgba(255,255,255,.06);border-color:transparent;color:var(--muted)}
 :root[data-look="sonora"] .close:hover{color:#fff;background:rgba(255,255,255,.12)}

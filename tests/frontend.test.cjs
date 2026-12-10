@@ -12788,3 +12788,13 @@ test('fork v154: same title on another track number ticks nothing and says why',
   assert.deepEqual(p.json("[...albumView.trash]"), []);
   assert.match(p.nodes.get("#toast").textContent, /different track numbers/);
 });
+
+test("v155: no look makes a dialog the containing block of its fixed dropdowns", () => {
+  const css = readFileSync(path.join(staticDir, "sonora.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  // The artist/genre/composer list is position:fixed inside the editor dialog; these properties would
+  // measure it from the dialog's corner instead of the screen's.
+  for (const [, selectors, body] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    if (!/(^|[\s,>])(dialog|\.editor-dialog|#editor)(\[open\])?\s*(,|$)/.test(selectors.trim())) continue;
+    assert.doesNotMatch(body, /(^|;)\s*(-webkit-)?(backdrop-filter|filter|transform|perspective|contain|will-change)\s*:(?!\s*none)/, selectors);
+  }
+});
