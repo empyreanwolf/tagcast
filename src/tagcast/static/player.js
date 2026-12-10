@@ -686,15 +686,26 @@ function openQueueActions(trigger, last = false) {
   const menu = $("#queue-action-menu");
   queueActions.trigger = trigger; queueActions.details = state.details;
   trigger.setAttribute("aria-expanded", "true");
-  $("#queue-action-playlist").hidden = trigger.dataset.queueTrack === undefined;
+  const album = trigger.dataset.queueTrack === undefined;
+  $("#queue-action-playlist").hidden = false;
+  $("#queue-action-playlist-title").textContent = album ? "Other playlist…" : "Add to playlist…";
+  $("#queue-action-playlist-note").textContent = album ? "Or make a new one" : "Choose a playlist for this track";
+  $("#queue-action-recent").hidden = true;
+  $("#queue-action-recent").innerHTML = "";
   menu.hidden = false;
+  placeQueueMenu(trigger);
+  if (album) loadMenuPlaylists(trigger);
+  $(last ? "#queue-action-playlist" : "#queue-action-append").focus();
+}
+
+function placeQueueMenu(trigger) {
+  const menu = $("#queue-action-menu");
   // One fixed menu avoids clipping inside tables, cards and scrolling containers.
   const anchor = trigger.getBoundingClientRect(), size = menu.getBoundingClientRect();
   const width = document.documentElement.clientWidth, height = document.documentElement.clientHeight;
   menu.style.left = `${Math.max(8, Math.min(anchor.right - size.width, width - size.width - 8))}px`;
   menu.style.top = `${Math.max(8, Math.min(anchor.bottom + 6 + size.height <= height - 8
     ? anchor.bottom + 6 : anchor.top - size.height - 6, height - size.height - 8))}px`;
-  $(last ? $("#queue-action-playlist").hidden ? "#queue-action-next" : "#queue-action-playlist" : "#queue-action-append").focus();
 }
 
 function chooseQueueAction(next) {
@@ -710,7 +721,16 @@ $("#queue-action-playlist").addEventListener("click", () => {
   const trigger = queueActions.trigger, details = queueActions.details;
   closeQueueActions(true);
   if (!trigger?.isConnected || trigger.disabled || details !== state.details || !live() || state.loading) return;
-  return openTrackPlaylist(trigger.dataset.queueAlbum, trigger.dataset.queueTrack);
+  const {queueAlbum, queueTrack} = trigger.dataset;
+  return queueTrack === undefined ? quickAdd(queueAlbum, "", true) : openTrackPlaylist(queueAlbum, queueTrack);
+});
+$("#queue-action-recent").addEventListener("click", event => {
+  const choice = event.target.closest("[data-menu-playlist]");
+  if (!choice) return;
+  const trigger = queueActions.trigger, details = queueActions.details;
+  closeQueueActions(true);
+  if (!trigger?.isConnected || trigger.disabled || details !== state.details || !live() || state.loading) return;
+  return quickAddTo(trigger.dataset.queueAlbum, {id: choice.dataset.menuPlaylist, name: choice.dataset.menuPlaylistName});
 });
 $("#queue-action-menu").addEventListener("keydown", event => {
   if (event.key === "Escape" || event.key === "Tab") {
@@ -720,7 +740,7 @@ $("#queue-action-menu").addEventListener("keydown", event => {
   }
   if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
   event.preventDefault();
-  const items = [$("#queue-action-append"), $("#queue-action-next"), $("#queue-action-playlist")].filter(node => !node.hidden);
+  const items = [$("#queue-action-append"), $("#queue-action-next"), ...$("#queue-action-recent").querySelectorAll("button"), $("#queue-action-playlist")].filter(node => !node.hidden);
   const index = items.indexOf(document.activeElement), delta = event.key === "ArrowUp" ? -1 : 1;
   items[event.key === "Home" ? 0 : event.key === "End" ? items.length - 1 : (index + delta + items.length) % items.length].focus();
 });

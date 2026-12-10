@@ -522,6 +522,8 @@ body.has-player .now-playing-panel{bottom:76px}
 .queue-action-menu button:hover,.queue-action-menu button:focus-visible{background:var(--palette-tint,#edf2e7)}
 .queue-action-menu strong,.queue-action-menu small{display:block}
 .queue-action-menu small{font-size:calc(12px*var(--ts));color:var(--muted);margin-top:4px}
+#queue-action-recent{border-block:1px solid var(--line);margin-block:4px;padding-block:4px}
+#queue-action-recent strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .favourite-button.is-pending{position:relative;opacity:.65}
 .favourite-button.is-pending:after{content:"";position:absolute;inset:1px;border:1px dashed currentColor;border-radius:50%}
 .album-rating{flex-wrap:wrap}

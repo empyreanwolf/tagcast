@@ -26,12 +26,14 @@ function readRecentPlaylists() {
   } catch { return []; }
 }
 
+function pushRecentPlaylist(value) {
+  const recent = [value, ...readRecentPlaylists().filter(p => p.id !== value.id)].slice(0, 5);
+  try { localStorage.setItem(RECENT_PLAYLISTS_KEY, JSON.stringify(recent)); } catch { /* optional */ }
+}
+
 function rememberQuickPlaylist(value) {
   quickPlaylist.value = value;
-  if (value) {
-    const recent = [value, ...readRecentPlaylists().filter(p => p.id !== value.id)].slice(0, 5);
-    try { localStorage.setItem(RECENT_PLAYLISTS_KEY, JSON.stringify(recent)); } catch { /* optional */ }
-  }
+  if (value) pushRecentPlaylist(value);
   try { if (value) localStorage.setItem(QUICK_PLAYLIST_KEY, JSON.stringify(value)); else localStorage.removeItem(QUICK_PLAYLIST_KEY); }
   catch { /* the choice then lasts until the page is closed */ }
   refreshQuickAddLabels();
@@ -94,7 +96,7 @@ async function loadQuickPlaylistChoices(query) {
   try {
     const data = await api(`/api/playlists${query ? `?q=${encodeURIComponent(query)}` : ""}`);
     if (quickPlaylist.picker !== picker || request !== picker.request) return;
-    const all = data.playlists || [], rows = all.filter(p => p.kind === "playlist");
+    const all = data.playlists || [], rows = all.filter(p => p.kind !== "folder");
     const recent = query ? [] : readRecentPlaylists();
     const choice = (p, count) => `<button type="button" class="quick-playlist-choice${quickPlaylist.value?.id === String(p.id) ? " current" : ""}" data-quick-choose="${escapeHtml(p.id)}" data-quick-name="${escapeHtml(p.name)}"><strong>${escapeHtml(p.name)}</strong>${count === undefined ? "" : `<small>${Number(count || 0).toLocaleString("en")} ${count === 1 ? "track" : "tracks"}</small>`}</button>`;
     $("#quick-playlist-list").innerHTML = (recent.length ? `<p class="muted quick-playlist-heading">Recent</p>${recent.map(p => choice(p)).join("")}<p class="muted quick-playlist-heading">All playlists</p>` : "") + (rows.length
@@ -134,6 +136,34 @@ async function quickAdd(albumId, trackId, choose = false) {
   }, choose);
 }
 
+// A playlist picked straight from the album's ＋ menu (fork v151).
+async function quickAddTo(albumId, target) {
+  return quickRun(async () => {
+    await albumDetails(shelfIds(albumId));
+    return queueTracks(playableAlbum(albumId)).map(t => Number(t.id));
+  }, false, target);
+}
+
+// The 3 playlists that menu offers: the ones last used or made here, then the newest by id.
+async function loadMenuPlaylists(trigger) {
+  const box = $("#queue-action-recent");
+  const show = rows => {
+    box.innerHTML = rows.map(p => `<button type="button" role="menuitem" data-menu-playlist="${escapeHtml(p.id)}" data-menu-playlist-name="${escapeHtml(p.name)}"><strong>♫ ${escapeHtml(p.name)}</strong></button>`).join("");
+    box.hidden = !rows.length;
+  };
+  const recent = readRecentPlaylists();
+  show(recent.slice(0, 3));
+  try {
+    const data = await api("/api/playlists");
+    if (queueActions.trigger !== trigger) return;
+    const rows = (data.playlists || []).filter(p => p.kind !== "folder").map(p => ({id: String(p.id), name: p.name}));
+    const used = recent.map(p => rows.find(r => r.id === p.id) || (data.total > rows.length ? p : null)).filter(Boolean);
+    const newest = rows.filter(r => !used.some(p => p.id === r.id)).sort((a, b) => Number(b.id) - Number(a.id));
+    show([...used, ...newest].slice(0, 3));
+    placeQueueMenu(trigger);
+  } catch { /* the recent ones and "Other playlist…" stay */ }
+}
+
 // Every album ticked on the albums page, in one go (fork v51).
 async function quickAddSelection(choose = false) {
   return quickAddAlbums(albumShelf().filter(a => itemIds(a).some(id => state.selected.has(id))), choose);
@@ -152,7 +182,7 @@ async function quickAddAlbums(albums, choose = false) {
   }, choose);
 }
 
-async function quickRun(collect, choose) {
+async function quickRun(collect, choose, chosen = null) {
   if (!live() || state.loading || quickPlaylist.busy || collectionsView.busy || document.querySelector("dialog[open]")) return;
   const details = state.details, session = state.connection.playback_session;
   const current = () => details === state.details && session === state.connection.playback_session && live();
@@ -161,7 +191,7 @@ async function quickRun(collect, choose) {
     const ids = await collect();
     if (!current()) return;
     if (!ids.length) { toast("There are no tracks to add."); return; }
-    let target = quickPlaylist.value;
+    let target = chosen || quickPlaylist.value;
     if (choose || !target) {
       const picked = await pickQuickPlaylist({allowNew: true});
       if (!picked || !current()) return;
@@ -180,7 +210,7 @@ async function quickAppend(target, ids, current) {
   try { playlist = await api(`/api/playlists?id=${encodeURIComponent(target.id)}`); }
   catch (error) {
     rememberQuickPlaylist(null);
-    toast(`“${target.name}” is not available any more (${error.message}) Click ♫＋ again to choose another playlist.`);
+    toast(`“${target.name}” is not available any more (${error.message}) Choose another playlist.`);
     return;
   }
   if (!current()) return;
@@ -219,7 +249,7 @@ async function quickCreate(name, ids, current) {
     if (job.results.some(r => r.status !== "saved")) throw Error("sent, but iBroadcast's list differs. Check Playlists before creating it again.");
     const id = String(job.results[0].id);
     rememberQuickPlaylist({id, name});
-    toast(`Created “${name}” with ${ids.length} ${ids.length === 1 ? "track" : "tracks"}. Your ♫＋ buttons now add to it.`);
+    toast(`Created “${name}” with ${ids.length} ${ids.length === 1 ? "track" : "tracks"}.`);
     if (state.screen === "playlists") renderCollections();
   } catch (error) {
     toast(`Check Playlists before trying again: ${error.message}`);

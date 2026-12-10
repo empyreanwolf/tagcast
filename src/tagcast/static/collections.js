@@ -291,6 +291,7 @@ async function savePlaylistDraft() {
     saveButton.textContent = "Checking iBroadcast…";
     const job = await collectionJob(response, current);
     if (job.results.some(r => r.status !== "saved")) throw Error("Playlist sent, but read-back differs. Check Playlists before trying again.");
+    if (["create", "append", "replace"].includes(body.action)) pushRecentPlaylist({id: String(body.playlist || job.results[0].id), name: body.name});
     $("#playlist-dialog").close(); toast(body.action === "delete" ? "Playlist deleted and confirmed in iBroadcast." : body.action === "remove-track" ? "Track removed from playlist and confirmed in iBroadcast." : "Playlist saved and confirmed in iBroadcast.");
     if (state.screen === "playlists") {
       if (body.action === "delete") showCollections("playlists");

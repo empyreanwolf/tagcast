@@ -12649,3 +12649,78 @@ test("fork v149: the split preview can be cancelled, and the link and tracklist 
   p.run("splitCancel()");
   assert.equal(p.run("vsplitView.plan"), null);
 });
+
+// -- fork v151: playlists in the album card's ＋ menu ----------------------------------------
+// Rows as /api/playlists really sends them: no "kind" (folders are already left out by the server).
+function albumMenuPage(storage = {}) {
+  const p = livePage({storage});
+  const calls = [];
+  const rows = [["10", "Old one"], ["20", "Chinese Hip Hop"], ["30", "Newer"], ["40", "Newest"]].map(([id, name]) => ({id, name, count: 2}));
+  p.setFetch(async (url, options) => {
+    const body = options?.body ? JSON.parse(options.body) : null;
+    calls.push({url, body});
+    const one = url.match(/^\/api\/playlists\?id=(\d+)/);
+    if (one) return {ok: true, json: async () => ({id: one[1], name: rows.find(r => r.id === one[1]).name, before_token: "tok", tracks: []})};
+    if (url.startsWith("/api/playlists")) return {ok: true, json: async () => ({playlists: rows, total: rows.length})};
+    if (url === "/api/playlist") return {ok: true, json: async () => ({job: "job-1"})};
+    if (url.startsWith("/api/jobs/")) return {ok: true, json: async () => ({state: "done", results: [{id: "20", status: "saved"}]})};
+    if (url.startsWith("/api/albums")) return {ok: true, json: async () => ({albums: p.json("[...state.details.values()]")})};
+    return {ok: true, json: async () => ({})};
+  });
+  const openMenu = async () => {
+    p.run('$("#test-album-trigger").dataset = {queueAlbum: "2"}');
+    await p.click({'[data-queue-album]': p.nodes.get('#test-album-trigger')});
+    for (let i = 0; i < 4; i++) await settle();
+  };
+  const choose = async (id, name) => {
+    await p.nodes.get("#queue-action-recent").emit("click", {target: {closest: () => ({dataset: {menuPlaylist: id, menuPlaylistName: name}})}});
+    for (let i = 0; i < 10; i++) await settle();
+  };
+  return {p, calls, openMenu, choose};
+}
+const menuIds = p => [...p.nodes.get("#queue-action-recent").innerHTML.matchAll(/data-menu-playlist="(\d+)"/g)].map(m => m[1]);
+
+test('fork v151: the album ＋ menu lists 3 playlists, last used first, then the newest', async () => {
+  const storage = {"tagcast-recent-playlists": JSON.stringify([{id: "20", name: "Chinese Hip Hop"}, {id: "999", name: "Deleted"}])};
+  const {p, openMenu} = albumMenuPage(storage); await settle();
+  await openMenu();
+  assert.deepEqual(menuIds(p), ["20", "40", "30"]);
+  assert.equal(p.nodes.get("#queue-action-playlist").hidden, false);
+});
+
+test('fork v151: one click on a playlist in the menu adds the whole album, with no dialog', async () => {
+  const storage = {};
+  const {p, calls, openMenu, choose} = albumMenuPage(storage); await settle();
+  await openMenu();
+  const expected = p.json('queueTracks(state.details.get("2")).map(t => Number(t.id))');
+  await choose("20", "Chinese Hip Hop");
+  const writes = calls.filter(c => c.url === "/api/playlist");
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].body.action, "append");
+  assert.equal(writes[0].body.playlist, "20");
+  assert.deepEqual(writes[0].body.tracks, expected);
+  assert.equal(p.nodes.get("#queue-action-menu").hidden, true);
+  assert.equal(p.nodes.get("#playlist-dialog").open, undefined);
+  assert.equal(p.nodes.get("#quick-playlist-dialog").open, undefined);
+  assert.equal(JSON.parse(storage["tagcast-recent-playlists"])[0].id, "20");
+});
+
+test('fork v151: "Other playlist…" opens the chooser, which lists the real playlists', async () => {
+  const {p, calls, openMenu} = albumMenuPage(); await settle();
+  await openMenu();
+  const choosing = p.nodes.get("#queue-action-playlist").emit("click");
+  for (let i = 0; i < 8; i++) await settle();
+  assert.equal(p.nodes.get("#quick-playlist-dialog").open, true);
+  assert.match(p.nodes.get("#quick-playlist-list").innerHTML, /data-quick-choose="40"/);
+  p.nodes.get("#quick-playlist-dialog").close(); await p.nodes.get("#quick-playlist-dialog").emit("close"); await choosing;
+  assert.equal(calls.filter(c => c.url === "/api/playlist").length, 0);
+});
+
+test('fork v151: a playlist made in the playlist window counts as recent', async () => {
+  const storage = {};
+  const {p} = albumMenuPage(storage); await settle();
+  p.run('$("#playlist-dialog").showModal(); Object.assign(playlistDraft, {details: state.details, session: state.connection.playback_session, body: {action: "create", name: "Fresh", tracks: [100]}})');
+  p.run('$("[data-playlist-save]")');
+  await p.run('savePlaylistDraft()');
+  assert.deepEqual(JSON.parse(storage["tagcast-recent-playlists"]), [{id: "20", name: "Fresh"}]);
+});
