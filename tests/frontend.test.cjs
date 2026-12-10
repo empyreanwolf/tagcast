@@ -12724,3 +12724,39 @@ test('fork v151: a playlist made in the playlist window counts as recent', async
   await p.run('savePlaylistDraft()');
   assert.deepEqual(JSON.parse(storage["tagcast-recent-playlists"]), [{id: "20", name: "Fresh"}]);
 });
+
+// -- fork v153: delete one track straight from its row ---------------------------------------
+test('fork v153: every album track has a Delete button that reviews just that track', async () => {
+  const p = livePage(); await settle();
+  const posts = [];
+  p.setFetch(async (url, options) => {
+    if (url === "/api/trash") {
+      const body = JSON.parse(options.body); posts.push(body);
+      return {ok: true, json: async () => ({job: "job-1", results: body.tracks.map(t => ({kind: "track", id: t.id, label: t.title, fields: ["trash"], status: "sent"}))})};
+    }
+    return {ok: true, json: async () => ({state: "checking"})};
+  });
+  await p.run('openAlbum("5")');
+  const ids = p.json('state.details.get("5").tracks.map(t => String(t.id))');
+  const html = p.nodes.get("#album-page").innerHTML;
+  assert.equal((html.match(/data-row-trash=/g) || []).length, ids.length);
+  p.run('checking = 1');   // the check of an earlier delete must not block the next one
+  await p.click({"[data-row-trash]": {dataset: {rowTrash: ids[1]}}});
+  assert.equal(p.nodes.get("#trash-review").open, true);
+  assert.match(p.nodes.get("#trash-content").innerHTML, /Move 1 track to the trash/);
+  assert.equal(posts.length, 0, "nothing is sent before you confirm");
+  await p.click({"#trash-confirm": {}});
+  for (let i = 0; i < 4; i++) await settle();
+  assert.deepEqual(posts[0].tracks.map(t => t.id), [ids[1]]);
+  assert.equal(p.run('state.details.get("5").tracks.length'), ids.length - 1);
+});
+
+test('fork v153: no row Delete button while ticking tracks, or outside a live library', async () => {
+  const p = livePage(); await settle();
+  await p.run('openAlbum("5")');
+  p.run('startAlbumTrash()');
+  assert.doesNotMatch(p.nodes.get("#album-page").innerHTML, /data-row-trash=/);
+  const demo = page(); await settle();
+  await demo.run('openAlbum("5")');
+  assert.doesNotMatch(demo.nodes.get("#album-page").innerHTML, /data-row-trash=/);
+});

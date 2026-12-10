@@ -1286,6 +1286,7 @@ body.has-player .settings-save-bar{bottom:calc(var(--player-clearance,112px) + 1
 .row-act{display:inline-flex;align-items:center;height:30px;padding:0 9px;border:1px solid var(--line);border-radius:6px;background:var(--palette-surface,#fff);color:var(--green);font-size:calc(12px*var(--ts));font-weight:600;white-space:nowrap;cursor:pointer}
 .row-act:hover{background:var(--palette-tint,#edf2e7)}
 .row-act:disabled{opacity:.4;cursor:default}
+.row-act .button-icon{width:13px;height:13px;margin-right:4px}
 .track-table td:has(.row-actions){white-space:nowrap}
 
 /* v54: sortable table headers */

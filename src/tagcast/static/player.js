@@ -639,7 +639,7 @@ function addToQueue(albumId, trackId = null, next = false) {
 function trackRowActions(albumId, track) {
   const off = !live() || state.loading ? "disabled" : "", base = `data-row-album="${escapeHtml(albumId)}" data-row-track="${escapeHtml(track.id)}" ${off}`;
   const one = (act, text, title) => `<button type="button" class="row-act" data-row-act="${act}" ${base} aria-label="${escapeHtml(`${title}: ${track.title}`)}" title="${escapeHtml(title)}">${text}</button>`;
-  return `<span class="row-actions" role="group" aria-label="Actions for ${escapeHtml(track.title)}">${one("append", "＋ Queue", "Add to queue (end of the queue)")}${one("next", "⏭ Next", "Play next (before the rest of the queue)")}${one("playlist", "☰ Playlist…", "Add to a playlist…")}</span>`;
+  return `<span class="row-actions" role="group" aria-label="Actions for ${escapeHtml(track.title)}">${one("append", "＋ Queue", "Add to queue (end of the queue)")}${one("next", "⏭ Next", "Play next (before the rest of the queue)")}${one("playlist", "☰ Playlist…", "Add to a playlist…")}${typeof trackTrashButton === "function" ? trackTrashButton(track) : ""}</span>`;
 }
 
 function queueButton(albumId, track = null, compact = false, plainLabel = false) {

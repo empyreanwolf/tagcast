@@ -380,12 +380,19 @@ function extraCopies(discs) {
   return ids;
 }
 
+// One track straight from its row (fork v153): the same review, without ticking boxes first.
+function trackTrashButton(track) {
+  if (state.screen !== "album" || albumView.trash || !live()) return "";
+  return `<button type="button" class="row-act" data-row-trash="${escapeHtml(track.id)}" aria-label="${escapeHtml(`Delete: ${track.title}`)}" title="Move to iBroadcast's trash" ${state.loading ? "disabled" : ""}>${trashIcon}Delete</button>`;
+}
+
 function chosenTracks() {
-  const chosen = albumView.trash || new Set();
+  const chosen = albumView.one ? new Set([albumView.one]) : albumView.trash || new Set();
   return albumDiscs().flatMap(d => d.tracks.filter(t => chosen.has(String(t.id))).map(t => ({disc: d, track: t})));
 }
 
-function showTrashReview() {
+function showTrashReview(one = null) {
+  albumView.one = one;
   const discs = albumDiscs(), rows = chosenTracks();
   if (!rows.length) return;
   const whole = rows.length === discs.reduce((n, d) => n + d.tracks.length, 0), several = discs.length > 1;
@@ -415,7 +422,7 @@ async function moveToTrash() {
     state.history.unshift(entry);
     pendingAlbums = null;
     dropTracks(tracks.map(t => t.id));
-    albumView.trash = null;
+    albumView.trash = null; albumView.one = null;
     $("#trash-review").close(); render();
     toast(`${tracks.length} ${tracks.length === 1 ? "track" : "tracks"} moved to the trash. Checking the result with iBroadcast in the background…`);
     followJob(result.job, entry);
@@ -434,6 +441,13 @@ function startAlbumTrash() {
 
 document.addEventListener("click", event => {
   if (event.target.closest("[data-trash-start]")) { startAlbumTrash(); return; }
+  const row = event.target.closest("[data-row-trash]");
+  if (row) {
+    if (!row.disabled && live() && !state.loading && !saving && !albumView.loading) showTrashReview(row.dataset.rowTrash);
+    return;
+  }
+  const confirmOne = albumView.one && event.target.closest("#trash-confirm");
+  if (confirmOne) { if (!confirmOne.onclick) moveToTrash(); return; }
   if (!albumView.trash) return;
   if (event.target.closest("[data-trash-cancel]")) { albumView.trash = null; renderAlbumView(); return; }
   if (event.target.closest("[data-trash-all]")) {
