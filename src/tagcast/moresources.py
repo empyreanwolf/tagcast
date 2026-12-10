@@ -30,7 +30,7 @@ from urllib.parse import parse_qs, urlparse
 import requests
 
 from . import artist_match as match
-from . import video_split
+from . import video_split, youtube_topic
 from .galaxy import AUDIO_EXTS, JobFailed, StopRequested, build_path, fold, plain_title, sim, write_tags
 from .library import LibraryError
 from .youtube import AgeRestricted, DownloadBlocked, FetchTimeout, YtdlpWorker, ffmpeg_path, js_opts, plain_error
@@ -197,13 +197,14 @@ class MoreSources(YtdlpWorker):
     lossy_note = "lossy, from YouTube/SoundCloud/Audiomack"
     wait_text = "Reading the page…"
 
-    def __init__(self, studio, search=None, extract=None, chart_fetch=None, fetch_audio=None, info=None, lookup=None):
+    def __init__(self, studio, search=None, extract=None, chart_fetch=None, fetch_audio=None, info=None, lookup=None, topic=None):
         self._search = search or self._yt_search
         self._extract = extract or self._yt_extract
         self._chart = chart_fetch or self._soundcloud_chart
         self._fetch_audio = fetch_audio or self._yt_fetch
         self._info = info or self._yt_full_info  # fork v105: a single video's full info (chapters, description)
         self._lookup = lookup or self._album_lookup  # fork v109: real track names for a split (MusicBrainz/Deezer)
+        self._topic = topic or youtube_topic.releases  # fork v152: a Topic channel's albums
         self.on_failed = None  # fork v96: set by Discography: a Spotify song yt-dlp cannot serve tries other sources
         self.split_plans = {}  # fork v131: smart-split plans waiting for the user's check
         self.link_jobs = {}  # fork v107: pasted/picked links are read in the background, not on the request thread
@@ -782,6 +783,10 @@ class MoreSources(YtdlpWorker):
             rows = self.studio.spotify.songs(url)
             result = self.add(rows, link=url)
             return {"line": url, "ok": True, "note": self._spotify_note(rows, result)}
+        if site == "YouTube" and youtube_topic.is_channel_home(url):
+            found = self._topic_releases(url)
+            if found is not None:
+                return self._add_topic(url, *found)
         kind = ""
         read = url
         if site == "YouTube":
@@ -847,10 +852,41 @@ class MoreSources(YtdlpWorker):
         if not rows:
             raise MoreError("No songs found at this link.")
         result = self.add(rows, link=url)
-        return {"line": url, "ok": True, "note": f"{result.get('queued', 0)} queued"
+        return {"line": url, "ok": True, "queued": result.get("queued", 0), "held": result.get("held", 0),
+                "note": f"{result.get('queued', 0)} queued"
                 + (f" ({album})" if total > 1 and album and kind != "mix" else "")
                 + (f", {result['held']} waiting in Needs your decision" if result.get("held") else "")
                 + (" · only the first 200 songs" if cut else "")}
+
+    def _topic_releases(self, url):
+        try:
+            return self._topic(url)
+        except Exception as error:  # noqa: BLE001
+            log.info("Topic channel not read: %s", error)
+            raise MoreError("Couldn't read this channel page from YouTube. Try again later.") from None
+
+    def _add_topic(self, url, ids, complete):
+        """fork v152: each release on the Topic channel is queued like its own album link."""
+        if not ids:
+            raise MoreError("YouTube showed no albums or singles for this Topic channel.")
+        read, songs, held, failed = 0, 0, 0, 0
+        for list_id in ids:
+            link = f"https://www.youtube.com/playlist?list={list_id}"
+            try:
+                result = self._add_link(link, "YouTube", "list")
+            except Exception as error:  # noqa: BLE001 - one bad release should not stop the others
+                log.info("Topic release %s not read: %s", list_id, error)
+                failed += 1
+                continue
+            read += 1
+            songs += result.get("queued", 0)
+            held += result.get("held", 0)
+        if not read:
+            raise MoreError(f"None of the {len(ids)} releases on this channel could be read.")
+        return {"line": url, "ok": True, "note": f"{read} of {len(ids)} releases · {songs} songs queued"
+                + (f", {held} waiting in Needs your decision" if held else "")
+                + (f" · {failed} could not be read" if failed else "")
+                + ("" if complete else " · YouTube's full list was not readable, so some may be missing")}
 
     # -- the SoundCloud chart ---------------------------------------------------------------
 
