@@ -441,6 +441,12 @@ function startAlbumTrash() {
 
 document.addEventListener("click", event => {
   if (event.target.closest("[data-trash-start]")) { startAlbumTrash(); return; }
+  if (event.target.closest("[data-select-extra]")) {  // fork v154
+    if (!live() || state.loading || saving || albumView.loading || state.screen !== "album") return;
+    albumView.trash = new Set(extraCopies(albumDiscs())); renderAlbumView();
+    if (!albumView.trash.size) toast("Same title but different track numbers: tick the one to remove.");
+    return;
+  }
   const row = event.target.closest("[data-row-trash]");
   if (row) {
     if (!row.disabled && live() && !state.loading && !saving && !albumView.loading) showTrashReview(row.dataset.rowTrash);

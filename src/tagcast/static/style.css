@@ -541,7 +541,7 @@ body.has-player .now-playing-panel{bottom:76px}
 #duplicate-cleanup summary{cursor:pointer}#duplicate-cleanup summary h3{display:inline}#duplicate-cleanup summary p{margin:8px 0 0 22px;font-size:calc(12px*var(--ts))}
 .duplicate-position h4{margin:0 0 10px;font-size:calc(13px*var(--ts))}
 .duplicate-copy{border-top:1px solid var(--line);padding:12px 0;font-size:calc(12px*var(--ts))}
-.duplicate-copy .pill{margin-left:10px}.duplicate-copy p{margin:6px 0 0;line-height:1.6}
+.pill-button{font:inherit;font-size:calc(12px*var(--ts));cursor:pointer}.pill-button:hover{text-decoration:underline}.duplicate-copy .pill{margin-left:10px}.duplicate-copy p{margin:6px 0 0;line-height:1.6}
 #duplicate-cleanup-status{line-height:1.6}
 .cleanup-example{font-size:calc(12px*var(--ts));margin:12px 0;overflow-wrap:anywhere}
 .cleanup-example>div{display:grid;grid-template-columns:55px minmax(0,1fr);gap:10px;margin-top:5px}

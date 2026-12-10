@@ -217,7 +217,10 @@ function twice(album) {
 }
 
 function duplicateTrackBadge(track, titles) {
-  return titles.has(duplicateTitleKey(track)) ? ' <span class="pill missing" title="This title appears more than once on this album. Compare the tracks before choosing a copy.">Duplicated</span>' : "";
+  if (!titles.has(duplicateTitleKey(track))) return "";
+  // fork v154: on a live album the tag is a button that ticks the extra copies for the trash.
+  return live() && !albumView.trash ? ' <button type="button" class="pill missing pill-button" data-select-extra title="This title appears more than once on this album. Click to tick the extra copies for the trash (the first copy stays).">Duplicated</button>'
+    : ' <span class="pill missing" title="This title appears more than once on this album. Compare the tracks before choosing a copy.">Duplicated</span>';
 }
 
 // The discs of a set open as one album page, under the address of the first disc.

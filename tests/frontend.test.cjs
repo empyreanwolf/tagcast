@@ -12760,3 +12760,31 @@ test('fork v153: no row Delete button while ticking tracks, or outside a live li
   await demo.run('openAlbum("5")');
   assert.doesNotMatch(demo.nodes.get("#album-page").innerHTML, /data-row-trash=/);
 });
+
+// -- fork v154: the "Duplicated" tag selects the extra copies --------------------------------
+function duplicatedAlbumPage(number) {
+  const p = livePage();
+  p.run(`const album = state.details.get("5"); album.tracks.push({...album.tracks[2], id: 599${number ? `, track: ${number}` : ""}});
+    state.albums = [...state.details.values()].map(summarize)`);
+  return p;
+}
+
+test('fork v154: clicking "Duplicated" ticks the extra copies, ready for Review', async () => {
+  const p = duplicatedAlbumPage(); await settle();
+  await p.run('openAlbum("5")');
+  assert.match(p.nodes.get("#album-page").innerHTML, /<button[^>]*data-select-extra[^>]*>Duplicated<\/button>/);
+  p.run('checking = 1');
+  await p.click({"[data-select-extra]": {}});
+  assert.deepEqual(p.json("[...albumView.trash]"), ["599"], "the first copy stays");
+  assert.match(p.nodes.get("#album-page").innerHTML, /1 of 12 tracks selected/);
+  assert.equal(p.nodes.get("#trash-review").open, undefined, "nothing is sent or reviewed yet");
+  assert.doesNotMatch(p.nodes.get("#album-page").innerHTML, /data-select-extra/);
+});
+
+test('fork v154: same title on another track number ticks nothing and says why', async () => {
+  const p = duplicatedAlbumPage(99); await settle();
+  await p.run('openAlbum("5")');
+  await p.click({"[data-select-extra]": {}});
+  assert.deepEqual(p.json("[...albumView.trash]"), []);
+  assert.match(p.nodes.get("#toast").textContent, /different track numbers/);
+});
