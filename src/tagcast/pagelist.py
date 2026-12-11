@@ -471,14 +471,14 @@ class PageList:
         job["state"] = "done"
         self._save()
 
-    def read(self, link="", pasted=""):
+    def read(self, link="", pasted="", name=""):
         if not (link or "").strip() and not (pasted or "").strip():
             raise PageError("Paste a page link, or the text of the page.")
         found = dedupe(self.collect(link, pasted))
         if not found:
             raise PageError("Couldn't find any \"Artist - Album\" lines on that page. "
                             "If the site hides its list from Tagcast, copy the text and use \"Paste the text instead\".")
-        job = {"id": secrets.token_hex(6), "state": "running", "done": 0, "total": len(found), "items": [], "source": (link or "pasted text")[:200]}
+        job = {"id": secrets.token_hex(6), "state": "running", "done": 0, "total": len(found), "items": [], "source": (link or name.strip() or "pasted text")[:200]}
         for i, f in enumerate(found):
             job["items"].append({"id": str(i), "artist": f["artist"], "album": f["album"], "year": f.get("year", ""), "raw": f["raw"],
                                  "song": bool(f.get("song")), "state": "checking", "cover": "", "status": "", "you_have": []})

@@ -353,6 +353,8 @@ class Handler(SimpleHTTPRequestHandler):
             self._run(lambda: self.studio.search_tracks(query.get("q"), query.get("sort") or "album"))
         elif url.path == "/api/queue-sync":
             self._run(self.studio.queue_sync.view)
+        elif url.path == "/api/found-via":
+            self._run(self.studio.found_via.info)
         elif url.path == "/api/playlists":
             self._run(lambda: self.studio.collections.playlists(query.get("q"), query.get("id"), query.get("offset", "0"), query.get("browse") == "1"))
         elif url.path == "/api/playlist/order":
@@ -577,6 +579,7 @@ class Handler(SimpleHTTPRequestHandler):
             "/api/wishlist/keep": lambda b: self.studio.wishlist.keep(b.get("ids")),
             "/api/wishlist/split": lambda b: self.studio.wishlist.split(b.get("ids")),
             "/api/wishlist/search-as": lambda b: self.studio.wishlist.search_as(b),
+            "/api/found-via/link": lambda b: self.studio.found_via.link(str(b.get("source") or "")[:120], str(b.get("playlist") or "")[:20]),
             "/api/found-via/sync": lambda b: self.studio.found_via.sync(only=str(b.get("source") or "")[:120] or None, force=True),
             "/api/wishlist/settings": lambda b: self.studio.wishlist.save_settings(b),
             "/api/wishlist/add": lambda b: self.studio.wishlist.add(b.get("kind"), b.get("artist"), b.get("title"), b.get("album") or "", release=b.get("kind")),
@@ -596,7 +599,7 @@ class Handler(SimpleHTTPRequestHandler):
             "/api/labels/view": lambda b: self.studio.labels.view(b.get("query"), b.get("label_id") or "",
                                                                   b.get("singles") is True, b.get("refresh") is True),
             "/api/labels/get": lambda b: self.studio.labels.get(b.get("rows")),
-            "/api/pagelist/read": lambda b: self.studio.pagelist.read(str(b.get("link") or "")[:2000], str(b.get("text") or "")),
+            "/api/pagelist/read": lambda b: self.studio.pagelist.read(str(b.get("link") or "")[:2000], str(b.get("text") or ""), str(b.get("name") or "")[:80]),
             "/api/pagelist/flip": lambda b: self.studio.pagelist.flip(b.get("id"), b.get("ids")),
             "/api/pagelist/recheck": lambda b: self.studio.pagelist.recheck(b.get("id"), b.get("item"), b.get("artist"), b.get("album")),
             "/api/pagelist/get": lambda b: self.studio.pagelist.get(b.get("id"), b.get("ids")),

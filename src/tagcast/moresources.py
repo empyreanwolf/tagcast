@@ -562,18 +562,22 @@ class MoreSources(YtdlpWorker):
             raise MoreError(f"SoundCloud search failed ({plain_error(error)[:160]})") from None
         return list(info.get("entries") or [])
 
-    @staticmethod
-    def _yt_extract(url):
+    def _yt_extract(self, url):
         """The songs behind one link: a single track, or every track of an album or set."""
         try:
             import yt_dlp
         except ImportError:
             raise MoreError("yt-dlp is not installed. Restart Tagcast so it installs it, or run: pip install yt-dlp") from None
         try:
-            with yt_dlp.YoutubeDL(MoreSources._opts()) as ydl:
+            cookies = self._cookie_opts()  # fork v159: a pasted link is read signed in too
+            with yt_dlp.YoutubeDL({**MoreSources._opts(), **cookies}) as ydl:
                 info = ydl.extract_info(url, download=False) or {}
         except Exception as error:
-            raise MoreError(f"Could not read {url} ({plain_error(error)[:160]})") from None
+            reason = plain_error(error)
+            if "not a bot" in reason:
+                reason = ("YouTube wants a sign-in. Your YouTube cookie was sent, so it has probably expired: export a new cookies.txt"
+                          if cookies else "YouTube wants a sign-in. No YouTube cookie is set: add one under Settings → YouTube")
+            raise MoreError(f"Could not read {url} ({reason[:160]})") from None
         entries = info.get("entries")
         if entries is None:
             return [info]

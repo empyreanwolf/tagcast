@@ -12822,3 +12822,23 @@ test("v158: a failed Spotify link offers spodown as the last resort, other failu
   assert.equal(html.match(/data-missing-spodown=/g).length, 1);
   assert.match(html, /href="https:\/\/spodown\.com\/en\/"[^>]*data-missing-spodown="https:\/\/open\.spotify\.com\/track\/abc"[^>]*>Open in spodown/);
 });
+
+test("fork v159: Found via lets you choose the playlist, open it, and keeps the result on screen", async () => {
+  const p = livePage(); await settle();
+  const sent = [];
+  p.setFetch(async (url, init) => {
+    sent.push([url, init?.body]);
+    const reply = /found-via\/sync/.test(url) ? {playlists: [], summary: [{source: "Chart: Deezer", total: 20, found: 14, added: 0, missing: [], playlist: "81", playlist_name: "Mine"}]}
+      : {sources: [{name: "Chart: Deezer", count: 1, playlist: "81", playlist_name: "Mine"}], choices: [{id: "81", name: "Mine", count: 3}]};
+    return {ok: true, status: 200, json: async () => reply};
+  });
+  p.run(`applyFoundVia([["Other", "X", "album", "Chart: Deezer"]]); showFoundVia()`); await settle();
+  let html = p.nodes.get("#found-via-list").innerHTML;
+  assert.match(html, /data-found-via-playlist="Chart: Deezer"[\s\S]*New playlist[\s\S]*value="81" selected[^>]*>Mine/);
+  assert.match(html, /data-found-via-open="81"/);
+  await p.change({dataset: {foundViaPlaylist: "Chart: Deezer"}, value: "", matches: () => false, closest: selector => selector === "[data-found-via-playlist]" ? {dataset: {foundViaPlaylist: "Chart: Deezer"}, value: ""} : null}); await settle();
+  assert.ok(sent.some(([u, b]) => /found-via\/link/.test(u) && /"playlist":""/.test(b)));
+  await p.run(`syncFoundVia("Chart: Deezer")`); await settle();
+  html = p.nodes.get("#found-via-list").innerHTML;
+  assert.match(html, /14 of 20 are in your library and already in .Mine./);
+});

@@ -730,8 +730,7 @@ class YouTube(YtdlpWorker):
 
     # -- searching ---------------------------------------------------------------------------
 
-    @staticmethod
-    def _yt_search(query, playlists=False):
+    def _yt_search(self, query, playlists=False):
         """Flat search results: a list of {id, title, channel, duration, url}."""
         try:
             import yt_dlp
@@ -740,7 +739,7 @@ class YouTube(YtdlpWorker):
         # "in_playlist" (v63): a link that redirects (an OLAK5uy_ album, a YouTube Music album page) is followed,
         # while a playlist's songs stay a fast flat list.
         opts = {"quiet": True, "no_warnings": True, "no_color": True, "extract_flat": "in_playlist", "skip_download": True, "socket_timeout": 20,
-                **js_opts()}
+                **self._cookie_opts(), **js_opts()}
         if str(query).startswith("http"):
             url = query  # a page (playlist, channel tab, YouTube Music search) listed as it is
         else:

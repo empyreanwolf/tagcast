@@ -16,7 +16,7 @@ class Collections:
         self.saved = []
         self.busy = False
 
-    def library(self):
+    def library(self, refresh=False, cached=False):
         return None, Library(self.data)
 
     def save_playlist(self, body):
@@ -143,7 +143,8 @@ class SyncTests(unittest.TestCase):
         fv.record("Chart: Deezer", [item("Artist A", "Original"), item("Nobody", "Not Here")])
         fv.sync()
         again = fv.sync(only="Chart: Deezer", force=True)  # nothing new: it still reports the picture
-        self.assertEqual(again["summary"], [{"source": "Chart: Deezer", "total": 2, "found": 1, "added": 0, "missing": ["Nobody \u2013 Not Here"]}])
+        self.assertEqual(again["summary"], [{"source": "Chart: Deezer", "total": 2, "found": 1, "added": 0, "missing": ["Nobody \u2013 Not Here"],
+                                             "playlist": "101", "playlist_name": "Found via: Chart: Deezer"}])
         fv.record("Chart: Empty", [item("Nobody", "Nothing")])
         self.assertEqual(fv.sync(only="Chart: Empty", force=True)["summary"][0]["found"], 0)
 

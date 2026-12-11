@@ -6,6 +6,7 @@ import re
 import threading
 
 from . import artist_match as match
+from .collections import Collections
 from .downloads import HistoryIndex, LibraryIndex, album_key, check_item, close_title, song_key
 from .library import LibraryError
 
@@ -74,6 +75,44 @@ class FoundVia:
             return [[i["artist"], i["title"], i["kind"], name]
                     for name, e in sorted(self.state["sources"].items(), key=lambda kv: kv[1].get("seq", 0))
                     for i in e["items"]]
+
+    # -- which playlist (fork v159) ------------------------------------------------------------
+
+    @staticmethod
+    def _row(library, playlist):
+        return library.playlists.get(int(playlist)) if playlist and str(playlist).isdigit() else None
+
+    def info(self):
+        """Each list with the playlist it goes into, and the playlists you may choose instead."""
+        _, library = self.studio.collections.library()  # not the cached copy: a playlist just made must show
+        choices = sorted(({"id": str(i), "name": str(row.get("name") or i), "count": len(row.get("tracks") or [])}
+                          for i, row in library.playlists.items() if Collections.editable(row)),
+                         key=lambda c: c["name"].casefold())
+        with self.lock:
+            sources = []
+            for s in self.sources():
+                row = self._row(library, s["playlist"])
+                sources.append({**s, "playlist": str(s["playlist"]) if row is not None else "",
+                                "playlist_name": str(row.get("name") or "") if row is not None else ""})
+        return {"sources": sources, "choices": choices}
+
+    def link(self, source, playlist):
+        """Send a list into an existing playlist, or ("" ) into a new one at the next "Make / update"."""
+        playlist = str(playlist or "")
+        with self.lock:
+            entry = self.state["sources"].get(str(source or ""))
+        if not entry:
+            raise LibraryError("That list is no longer there. Reload the page.")
+        if playlist:
+            _, library = self.studio.collections.library()
+            row = self._row(library, playlist)
+            if row is None or not Collections.editable(row):
+                raise LibraryError("Choose one of your own playlists.")
+        with self.lock:
+            if str(entry.get("playlist") or "") != playlist:
+                entry.update(playlist=playlist or None, synced=[], dirty=False)
+                self._persist()
+        return self.info()
 
     # -- the download log ----------------------------------------------------------------------
 
@@ -160,7 +199,7 @@ class FoundVia:
                     continue
                 tracks, hits, missing = self._tracks(library, entry["items"])
                 playlist = entry.get("playlist")
-                row = library.playlists.get(int(playlist)) if playlist and str(playlist).isdigit() else None
+                row = self._row(library, playlist)
                 gone = bool(playlist) and row is None and library.playlists_loaded
                 if gone and not force:
                     entry["dirty"] = False  # you deleted it; leave it deleted
@@ -168,7 +207,14 @@ class FoundVia:
                 if force and gone:
                     entry["synced"] = []
                 fresh = [t for t in tracks if t not in set(entry.get("synced") or [])]
-                summary.append({"source": name, "total": len(entry["items"]), "found": hits, "added": len(fresh), "missing": missing[:5]})
+                if row is not None:  # fork v159: a playlist you chose may hold some of these already
+                    there = {str(t) for t in row.get("tracks") or []}
+                    entry["synced"] = list(dict.fromkeys([*(entry.get("synced") or []), *(t for t in fresh if t in there)]))
+                    fresh = [t for t in fresh if t not in there]
+                report = {"source": name, "total": len(entry["items"]), "found": hits, "added": len(fresh), "missing": missing[:5]}
+                if row is not None:
+                    report.update(playlist=str(playlist), playlist_name=str(row.get("name") or ""))
+                summary.append(report)
                 if not fresh:
                     entry["dirty"] = False
                     continue
@@ -182,6 +228,7 @@ class FoundVia:
                     result = collections.save_playlist({"action": "create", "name": label, "tracks": fresh})
                     entry["playlist"] = str(result.get("id") or "")
                     created = True
+                    report.update(playlist=entry["playlist"], playlist_name=label)
                 entry["synced"] = list(dict.fromkeys([*(entry.get("synced") or []), *fresh]))
                 entry["dirty"] = False
                 out.append({"source": name, "added": len(fresh), "created": created, "found": hits, "total": len(entry["items"])})

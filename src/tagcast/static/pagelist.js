@@ -36,6 +36,10 @@ function pagelistLastHtml() {   // fork v126: the last finished list, one click 
   return v.last ? `<div class="dl-actions"><button type="button" class="button small" data-pagelist-open-last="${escapeHtml(v.last.id)}">Open last list (${escapeHtml(v.last.source || "")}, ${Number(v.last.total) || 0} rows)</button></div>` : "";
 }
 
+function pagelistDefaultName() {  // fork v159
+  return `Pasted ${new Date().toLocaleDateString("en-GB", {day: "numeric", month: "short"})}`;
+}
+
 function pagelistHtml() {
   const v = pagelistView, job = v.job;
   const items = job?.items || [];
@@ -50,6 +54,8 @@ function pagelistHtml() {
     ${pagelistPresetsHtml()}${pagelistLastHtml()}
     <details ${v.textOpen ? "open" : ""} data-pagelist-text-box><summary>Paste the text instead</summary>
       <p class="muted">For sites that block Tagcast: select the list on the page, copy it, and paste it here.</p>
+      <div class="dl-actions"><label>Name this list <input id="pagelist-name" maxlength="80" value="${escapeHtml(v.name ?? pagelistDefaultName())}"></label>
+        <span class="muted">Found via keeps it under this name.</span></div>
       <textarea id="pagelist-text" class="dl-lines" rows="6" maxlength="200000" aria-label="Page text">${escapeHtml(v.text)}</textarea></details>
     ${v.error ? `<p class="dl-error" role="alert">${escapeHtml(v.error)}</p>` : ""}
     ${job ? `<p class="dl-summary" role="status">${job.state === "running" ? `Checking ${job.done} of ${job.total} online… ` : ""}
@@ -124,7 +130,8 @@ document.addEventListener("click", async event => {
     if (!v.link.trim() && !v.text.trim()) { toast("Paste a page link, or the text of the page."); return; }
     v.busy = true; v.picked = new Set(); v.touched = new Set(); v.autoTicked = false; v.editing = null; v.getJobs = []; pagelistRender();
     try {
-      v.job = await api("/api/pagelist/read", {link: v.text.trim() ? "" : v.link, text: v.text});
+      v.name = $("#pagelist-name")?.value ?? v.name;
+      v.job = await api("/api/pagelist/read", {link: v.text.trim() ? "" : v.link, text: v.text, name: v.text.trim() ? (v.name ?? pagelistDefaultName()) : ""});
       pagelistPoll();
     } catch (error) { v.error = error.message; v.job = null; if (/Paste the text instead/i.test(error.message)) v.textOpen = true; }
     v.busy = false; pagelistRender();
