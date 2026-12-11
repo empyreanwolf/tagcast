@@ -914,15 +914,20 @@ class Discography:
                 # full_album on an appearance: the real main artist (fork v110), else search by album title alone
                 main = match.clean(a.get("main_artist"))
                 dl_name = (main if full_album and appearance else job["name"])
-                with featured.for_artist(dl_name):  # the whole album, asked for on purpose: tagged as it comes
-                    source, note = self._album(dl_name, title, a.get("status"), a.get("deezer_id"), ctx, a.get("tracks"))
+                if not a.get("anyway") and self.studio.download_manager.hold_owned_release(
+                        dl_name, title, a.get("status"), a.get("release") or a.get("type"), a.get("tracks")):
+                    source, note = "Needs your decision", "You have it as a song - waiting in Needs your decision"
+                else:
+                    with featured.for_artist(dl_name):  # the whole album, asked for on purpose: tagged as it comes
+                        source, note = self._album(dl_name, title, a.get("status"), a.get("deezer_id"), ctx, a.get("tracks"))
             except Exception as error:  # one album never stops the rest
                 log.exception("Getting %s failed", title)
                 source, note = None, str(error)
             if not source:
                 release = a.get("release") or {"compile": "album"}.get(a.get("type"), a.get("type") or "")
                 note = self._wish("album", dl_name, title, status=a.get("status"), note=note,
-                                  release=release, featured=job["name"] if dl_name and dl_name != job["name"] else "")
+                                  release=release, featured=job["name"] if dl_name and dl_name != job["name"] else "",
+                                  keep=bool(a.get("anyway")))
             job["log"].append({"kind": "album", "title": title, "source": source, "note": note})
             self._trail("album", dl_name, title, a.get("origin"), source, note)
             job["done"] += 1
@@ -1486,13 +1491,13 @@ class Discography:
             return None, NOT_FOUND
         return "Galaxy", self._summary(galaxy.add([best]))
 
-    def _wish(self, kind, artist, title, album="", status="missing", note="", release="", featured=""):
+    def _wish(self, kind, artist, title, album="", status="missing", note="", release="", featured="", keep=False):
         """Not found anywhere: put it on the wishlist, which tries again every few days."""
         wishlist = getattr(self.studio, "wishlist", None)
         if wishlist is None or not title:
             return note
         try:
-            extra = {k: v for k, v in (("release", release), ("featured", featured)) if v}  # fork v110
+            extra = {k: v for k, v in (("release", release), ("featured", featured), ("keep", keep)) if v}  # fork v110
             wishlist.add(kind, artist, title, album, status or "missing", note, **extra)
             return f"{note} · on your wishlist"
         except LibraryError:

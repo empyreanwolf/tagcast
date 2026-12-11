@@ -126,7 +126,7 @@ class Wishlist:
 
     # -- changing the list ---------------------------------------------------------------------
 
-    def add(self, kind, artist, title, album="", status="missing", note="", release="", featured=""):
+    def add(self, kind, artist, title, album="", status="missing", note="", release="", featured="", keep=False):
         release = str(release or (kind if kind in ("ep", "single", "song") else "")).lower()  # fork v110: Album, EP, Single or Song
         release = release if release in RELEASES else ("song" if kind == "song" else "")
         kind = "song" if release == "song" or kind == "song" else "album"
@@ -139,6 +139,9 @@ class Wishlist:
         with self.lock:
             for item in self.state["items"]:
                 if item["key"] == key:
+                    if keep:
+                        item["keep"] = True
+                        self._persist()
                     return item
             item = {"id": secrets.token_hex(6), "key": key, "kind": kind, "artist": artist, "title": title,
                     "album": match.clean(album), "status": status if status in ("missing", "partly") else "missing",
@@ -147,6 +150,8 @@ class Wishlist:
                 item["release"] = release
             if featured:
                 item["featured"] = match.clean(featured)
+            if keep:
+                item["keep"] = True  # fork v156: you chose Download anyway; never ask about it again
             self.state["items"].insert(0, item)
             del self.state["items"][MAX_ITEMS:]
         self._persist()
@@ -207,7 +212,7 @@ class Wishlist:
         manager, d = self.studio.download_manager, self.studio.discography
         with self.lock:
             todo = [dict(i) for i in self.state["items"] if not i.get("keep")]
-        found, parts, credits, kinds = {}, {}, {}, {}
+        found, parts, credits, kinds, moved = {}, {}, {}, {}, []
         budget = [LOOKUPS_PER_CHECK]
         for start in range(0, len(todo), CHECK_BATCH):
             chunk = todo[start:start + CHECK_BATCH]
@@ -220,6 +225,9 @@ class Wishlist:
                     continue
                 try:
                     songs = self._release_songs(item, budget)
+                    if not songs and manager.hold_owned_release(item["artist"], item["title"], item.get("status"), item.get("release")):
+                        moved.append(item["id"])  # fork v156
+                        continue
                     if songs:
                         kinds[item["id"]] = songs["release"]
                         if songs["have"] and not songs["missing"]:
@@ -252,9 +260,13 @@ class Wishlist:
                 if i["id"] in credits:
                     i["suggest"] = credits[i["id"]]
                     i["note"] = f"Credited to “{credits[i['id']]}” on Deezer; {i['artist']} is a guest here"
+        if moved:
+            self.remove(moved)
         self._persist()
         view = self.view()
         view["checked"] = {"total": len(todo), "found": sum(1 for v in found.values() if v)}
+        if moved:
+            view["checked"]["decide"] = len(moved)
         return view
 
     def split(self, ids):
@@ -402,6 +414,9 @@ class Wishlist:
                 owned = {"sure": not any(h["close"] or h["downloaded"] for h in songs["have"]),
                          "you_have": [{"title": h["title"], "artist": item["artist"], "album": h["album"]} for h in songs["have"][:3]],
                          "all_songs": True}
+            elif not songs and manager.hold_owned_release(item["artist"], item["title"], item.get("status"), item.get("release")):
+                self.remove([item["id"]])  # fork v156: it waits in Needs your decision
+                return
             elif songs and songs["have"]:
                 self._update(item["id"], partial=songs, last_try=time.time(),
                              note=f"You have {len(songs['have'])} of {songs['total']} songs - use “Keep only the missing songs”")

@@ -11,7 +11,7 @@ const downloadsView = {
 };
 const downloadsTabs = [["youtube", "YouTube"], ["galaxy", "Galaxy"], ["bandcamp", "Bandcamp"], ["soulseek", "Soulseek"], ["more", "More sources"], ["discography", "Discography"], ["labels", "Labels"], ["missing", "Missing"], ["tagclean", "Clean up"], ["upload", "Upload"], ["check", "Check"], ["pagelist", "From a page"], ["decide", "Needs your decision"], ["queue", "Queue & history"], ["settings", "Settings"]];
 const downloadsStatusLabels = {have: "In iBroadcast", partly: "Partly (other edition)", downloaded: "Downloaded before", folder: "In your download folder", new: "New"};
-const downloadsSourceLabels = {youtube: "YouTube", galaxy: "Galaxy", telegram: "Telegram", bandcamp: "Bandcamp", soulseek: "Soulseek", more: "YouTube/SoundCloud/Audiomack", manual: "Added here"};
+const downloadsSourceLabels = {youtube: "YouTube", galaxy: "Galaxy", telegram: "Telegram", bandcamp: "Bandcamp", soulseek: "Soulseek", more: "YouTube/SoundCloud/Audiomack", search: "Search", manual: "Added here"};
 
 function downloadsDate(seconds) {
   if (!seconds) return "";
@@ -191,6 +191,7 @@ function downloadsYouHave(rows) {
 // fork v110: Album, EP, Single or Song - from the release type when it is known, else from the song count.
 function downloadsReleaseName(item) {
   if (item.kind !== "album") return "Song";
+  if (item.release_search && !item.release) return "Release";
   const type = item.release || (item.tracks ? (item.tracks <= 3 ? "single" : item.tracks <= 6 ? "ep" : "album") : "album");
   return {album: "Album", ep: "EP", single: "Single"}[type] || "Album";
 }

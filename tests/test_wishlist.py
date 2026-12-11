@@ -202,6 +202,69 @@ class V91SearchAsTests(unittest.TestCase):
             studio.wishlist.search_as({"id": "nope", "artist": "a", "title": "b"})
 
 
+class V156OwnedReleaseTests(unittest.TestCase):
+    """A release (a pre-album single) you already have as a song waits in Needs your decision."""
+
+    def setUp(self):
+        self.studio = LocalStudio()
+        self.d = self.studio.discography
+        self.d.aliases = lambda name: []
+        self.d.credited_as = lambda name, title: ""
+        self.d.album_credit = lambda name, title: ""
+        self.d.tracklist = lambda name, title: ([], "")
+        self.searched = []
+        self.d._album = lambda name, title, *a, **k: self.searched.append(title) or (None, "Not found")
+        self.studio.download_manager.state["history"].append(
+            {"title": "Coonspeak", "artists": ["ELUCID & Sebb Bash"], "album": "I Guess U Had To Be There",
+             "source": "bandcamp", "when": time.time()})
+
+    def held(self):
+        return self.studio.download_manager.state["held"]
+
+    def get(self, **album):
+        row = {"title": "Coonspeak", "status": "missing", **album}
+        return wait_job(self.d, self.d.get("ELUCID & Sebb Bash", albums=[row]))
+
+    def test_it_is_held_instead_of_searched_or_wished(self):
+        job = self.get()
+        self.get()  # asking again does not list it twice
+        self.assertEqual(self.searched, [])
+        self.assertEqual(self.studio.wishlist.view()["items"], [])
+        self.assertEqual([(h["kind"], h["title"], h["status"], h["you_have"][0]["album"]) for h in self.held()],
+                         [("album", "Coonspeak", "downloaded", "I Guess U Had To Be There")])
+        self.assertEqual(job["log"][0]["source"], "Needs your decision")
+
+    def test_download_anyway_searches_the_release_once(self):
+        self.get()
+        self.studio.download_manager.decide([self.held()[0]["id"]], "download")
+        for job in list(self.d.jobs.values()):
+            wait_job(self.d, job)
+        self.assertEqual(self.searched, ["Coonspeak"])
+        self.assertEqual(self.held(), [])
+        self.assertEqual([i for i in self.studio.download_manager.state["queue"] if i["source"] == "search"], [])
+
+    def test_skip_searches_nothing(self):
+        self.get()
+        self.studio.download_manager.decide([self.held()[0]["id"]], "skip")
+        self.assertEqual((self.searched, self.held(), self.studio.wishlist.view()["items"]), ([], [], []))
+
+    def test_an_album_an_ep_or_a_partly_owned_release_is_still_searched(self):
+        for extra in ({"type": "album"}, {"type": "ep"}, {"tracks": 9}, {"status": "partly"}):
+            self.get(**extra)
+        self.assertEqual(len(self.searched), 4)
+        self.assertEqual(self.held(), [])
+
+    def test_a_wish_you_have_as_a_song_moves_there_on_check_my_library_and_on_retry(self):
+        for use in (lambda i: self.studio.wishlist.check_library(),
+                    lambda i: (self.studio.wishlist.retry([i]), wait(self.studio.wishlist))):
+            item = self.studio.wishlist.add("album", "ELUCID & Sebb Bash", "Coonspeak")
+            use(item["id"])
+            self.assertEqual(self.studio.wishlist.view()["items"], [])
+            self.assertEqual([h["title"] for h in self.held()], ["Coonspeak"])
+            self.studio.download_manager.state["held"].clear()
+        self.assertEqual(self.searched, [])
+
+
 if __name__ == "__main__":
     unittest.main()
 

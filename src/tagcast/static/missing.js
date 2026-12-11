@@ -233,7 +233,7 @@ function wishlistOwnTicked(i) {
 
 function wishlistOwnedHtml(w) {
   const rows = (w.items || []).filter(i => i.owned);
-  const checked = w.checked ? `<p class="muted" role="status">Checked ${w.checked.total} ${w.checked.total === 1 ? "wish" : "wishes"} against your library: ${w.checked.found ? `${w.checked.found} found.` : "none found."}</p>` : "";
+  const checked = w.checked ? `<p class="muted" role="status">Checked ${w.checked.total} ${w.checked.total === 1 ? "wish" : "wishes"} against your library: ${w.checked.found ? `${w.checked.found} found.` : "none found."}${w.checked.decide ? ` ${w.checked.decide} you have as a song moved to Needs your decision.` : ""}</p>` : "";
   if (!rows.length) return checked;
   const ticked = rows.filter(wishlistOwnTicked).length;
   return `${checked}<div class="wishlist-owned"><h3>Found in your library (${rows.length})</h3>

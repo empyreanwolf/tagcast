@@ -925,6 +925,32 @@ class Downloads:
             return (item.get("source"), str(payload.get("source")), str(payload["id"]))
         return (item.get("kind"), song_key(item.get("title")), match.match_key(item.get("artist")), item.get("source"))
 
+    def hold_owned_release(self, artist, title, status="", release="", tracks=0):
+        """fork v156: a release that is not known to be an album or EP (a pre-album single) and whose title you
+        already have as a song by this artist waits in Needs your decision instead of being searched. True if so."""
+        try:
+            tracks = int(tracks or 0)
+        except (TypeError, ValueError):
+            tracks = 0
+        if status == "partly" or str(release).lower() in ("album", "ep", "compile") or tracks > 3:
+            return False
+        album, song = self.check([{"kind": k, "artist": artist, "title": title} for k in ("album", "song")])["results"]
+        rows = [r for r in song.get("you_have") or [] if not r.get("close")]
+        if album["status"] in ("have", "partly") or song["status"] not in ("have", "downloaded") or not rows:
+            return False
+        row = {**clean_item({"kind": "album", "artist": artist, "title": title}), "source": "search",
+               "release_search": True, "id": secrets.token_hex(6), "added": time.time(),
+               "status": song["status"], "you_have": rows}
+        if release:
+            row["release"] = str(release).lower()
+        with self.lock:
+            if self._same(row) not in {self._same(i) for i in self.state["held"]}:
+                self.state["held"].append(row)
+                self._persist()
+                activity.record("downloads", "info", f"1 held for your decision (you have it as a song): {_names([row])}",
+                                source="search")
+        return True
+
     def decide(self, ids, action):
         """Skip or Download anyway, for one held item or many at once."""
         if action not in ("skip", "download"):
@@ -939,6 +965,8 @@ class Downloads:
             self.state["held"] = [i for i in self.state["held"] if i["id"] not in wanted]
             for item in chosen:
                 item["decided"] = time.time()
+                if item.get("release_search"):
+                    continue  # fork v156: no download worker takes these; Download anyway searches for it below
                 if action == "download":
                     item["state"], item["allow_duplicate"] = "queued", True
                 else:
@@ -950,6 +978,13 @@ class Downloads:
                             source=chosen[0].get("source", ""))
         if action == "download":
             self.wake_workers()
+            by_artist = {}
+            for item in chosen:
+                if item.get("release_search"):
+                    by_artist.setdefault(item["artist"], []).append(
+                        {"title": item["title"], "status": "missing", "release": item.get("release", ""), "anyway": True})
+            for artist, albums in by_artist.items():
+                self.studio.discography.get(artist, albums=albums)
         return {"decided": len(chosen), "action": action, "missing": len(wanted) - len(chosen)}
 
     def remove(self, ids):
