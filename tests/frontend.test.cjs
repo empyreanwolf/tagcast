@@ -12798,3 +12798,17 @@ test("v155: no look makes a dialog the containing block of its fixed dropdowns",
     assert.doesNotMatch(body, /(^|;)\s*(-webkit-)?(backdrop-filter|filter|transform|perspective|contain|will-change)\s*:(?!\s*none)/, selectors);
   }
 });
+
+test("v157: each pasted link shows what happened, and a saved one offers to remove its wish", async () => {
+  const p = page(); await settle();
+  p.run(`missingView.links = [
+    {url: "https://youtu.be/a", state: "done", title: "Thieves · Eddie Kaine", done: 1, total: 1, failed: 0, note: "", wishes: [{id: "w1", title: "Thieves", artist: "Eddie Kaine & BhramaBull"}]},
+    {url: "https://youtu.be/b", state: "failed", title: "", done: 0, total: 0, failed: 0, note: "Private video", wishes: []},
+    {url: "https://youtu.be/c", state: "downloading", title: "<b>x</b>", done: 1, total: 3, failed: 0, note: "", wishes: []}]`);
+  const html = p.run("missingHtml()");
+  assert.match(html, /Downloaded[^]*Thieves · Eddie Kaine[^]*data-missing-link-remove="w1"[^>]*>Remove from Missing/);
+  assert.match(html, /Failed[^]*Private video/);
+  assert.match(html, /1 of 3/);
+  assert.doesNotMatch(html, /<b>x<\/b>/);
+  assert.match(html, /data-missing-links-clear/);
+});

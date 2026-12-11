@@ -198,6 +198,7 @@
 :root[data-theme="dark"] .dl-badge.partly{background:#3a3121;color:#e7b175}
 :root[data-theme="dark"] .dl-badge.downloaded{background:#33373e;color:#aed0ff}
 :root[data-theme="dark"] .dl-badge.new{background:#343434;color:#dfdfdf}
+:root[data-theme="dark"] .dl-badge.failed{background:#483a38;color:#ffa08f}
 :root[data-theme="dark"] .ac-runbar{background:var(--palette-surface,#1b2520);box-shadow:0 8px 28px #0a1c2433}
 :root[data-theme="dark"] .dl-badge.folder{background:#38333c;color:#eab5ff}
 :root[data-theme="dark"] .galaxy-modes button[aria-checked="true"]{background:var(--palette-soft,#2b2c2a)}
@@ -463,6 +464,7 @@
 :root:not([data-theme="light"]) .dl-badge.partly{background:#3a3121;color:#e7b175}
 :root:not([data-theme="light"]) .dl-badge.downloaded{background:#33373e;color:#aed0ff}
 :root:not([data-theme="light"]) .dl-badge.new{background:#343434;color:#dfdfdf}
+:root:not([data-theme="light"]) .dl-badge.failed{background:#483a38;color:#ffa08f}
 :root:not([data-theme="light"]) .ac-runbar{background:var(--palette-surface,#1b2520);box-shadow:0 8px 28px #0a1c2433}
 :root:not([data-theme="light"]) .dl-badge.folder{background:#38333c;color:#eab5ff}
 :root:not([data-theme="light"]) .galaxy-modes button[aria-checked="true"]{background:var(--palette-soft,#2b2c2a)}

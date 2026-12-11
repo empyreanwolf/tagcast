@@ -33,7 +33,7 @@ import unicodedata
 from collections import Counter
 from pathlib import Path
 
-from . import activity, featured
+from . import activity, featured, pasted
 from . import artist_match as match
 from .library import LibraryError, fold, number, text, title_key
 
@@ -425,6 +425,8 @@ def clean_item(raw, source="manual"):
     wanted = match.clean(raw.get("for_artist") or featured.current())[:500]
     if wanted:
         item["for_artist"] = wanted  # fork v109: asked for as a song by this artist - credit it to them
+    if pasted.current():
+        item["pasted"] = pasted.current()  # fork v157: which pasted link asked for it
     return item
 
 
@@ -578,6 +580,7 @@ class Downloads:
         self._history_index = None
         self._library_index = (None, None)
         self.state["paused"] = bool(data.get("paused"))
+        self.pasted = pasted.Board()  # fork v157
         self.workers = {}  # source name -> its download worker (Galaxy, Bandcamp, Soulseek)
         self._clock = time.time   # fork v114: kept apart so the stuck watcher never reads a clock a test has faked
         self._moved = {}       # fork v114: item id -> when its progress last changed
@@ -878,6 +881,10 @@ class Downloads:
             batch = set()
             for item in cleaned:
                 if self._same(item) in waiting:
+                    if item.get("pasted"):  # fork v157: show how the one already waiting is doing
+                        for row in self.state["queue"] + self.state["held"]:
+                            if row.get("state") in (None, "queued", "active") and self._same(row) == self._same(item):
+                                self.pasted.add(item["pasted"], row)
                     continue  # already queued or already waiting for you
                 waiting.add(self._same(item))
                 if item["kind"] == "song":
@@ -902,6 +909,8 @@ class Downloads:
                 else:
                     self.state["held"].append(row)
                     held.append(row)
+                if row.get("pasted"):
+                    self.pasted.add(row["pasted"], row)
             self._persist()
         skipped = len(cleaned) - len(queued) - len(held) - len(already_had)
         if queued:  # recorded before waking the workers, so "Queued" precedes "Started"

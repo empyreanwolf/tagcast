@@ -29,7 +29,7 @@ from urllib.parse import parse_qs, urlparse
 
 import requests
 
-from . import artist_match as match
+from . import artist_match as match, pasted
 from . import video_split, youtube_topic
 from .galaxy import AUDIO_EXTS, JobFailed, StopRequested, build_path, fold, plain_title, sim, write_tags
 from .library import LibraryError
@@ -744,12 +744,14 @@ class MoreSources(YtdlpWorker):
             try:
                 if not site:
                     raise MoreError("Only youtube.com, youtu.be, open.spotify.com, soundcloud.com and audiomack.com links work here.")
-                result = self._add_link(url, site, mode)
+                with pasted.tag(url):  # fork v157
+                    result = self._add_link(url, site, mode)
             except LibraryError as error:
                 result = {"line": url, "ok": False, "note": str(error)}
             except Exception as error:  # noqa: BLE001 - one bad link should never sink the whole job
                 log.exception("Reading %s failed", url)
                 result = {"line": url, "ok": False, "note": plain_error(str(error)) or "Something went wrong reading this link."}
+            self.manager.pasted.result(url, result.get("ok"), result.get("note"))
             with self._link_lock:
                 job["results"].append(result)
                 job["done"] += 1

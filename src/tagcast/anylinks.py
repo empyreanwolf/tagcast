@@ -11,7 +11,7 @@ import threading
 import time
 from urllib.parse import parse_qs, urlparse
 
-from . import activity
+from . import activity, pasted
 from .library import LibraryError
 from .moresources import site_of
 
@@ -54,9 +54,27 @@ class AnyLinks:
         if not urls:
             raise LibraryError("Paste at least one link (YouTube, Spotify, SoundCloud, Audiomack, Bandcamp or any page).")
         plan = [{"line": u, "kind": kind_of(u)} for u in urls]
+        for p in plan:
+            self.studio.download_manager.pasted.start(p["line"])  # fork v157
         threading.Thread(target=self._run, args=(plan,), daemon=True, name="any-links").start()
         counts = {k: sum(1 for p in plan if p["kind"] == k) for k in ("more", "bandcamp", "page")}
         return {"links": plan, "counts": counts}
+
+    def status(self):
+        """fork v157: how each pasted link is doing, with the wishes a saved one satisfies."""
+        manager = self.studio.download_manager
+        with manager.lock:
+            listed = {i.get("id") for i in manager.state["queue"] + manager.state["held"]}
+        return {"lines": manager.pasted.view(listed, self.studio.wishlist.view()["items"])}
+
+    def clear(self):
+        self.studio.download_manager.pasted.clear()
+        return self.status()
+
+    def _note(self, url, ok, note):
+        board = getattr(getattr(self.studio, "download_manager", None), "pasted", None)
+        if board is not None:
+            board.result(url, ok, note)
 
     # -- background -------------------------------------------------------------------------
 
@@ -68,28 +86,34 @@ class AnyLinks:
                 groups.setdefault(mode, []).append(p["line"])
         for mode, lines in groups.items():
             for i in range(0, len(lines), 20):   # More sources reads at most 20 links per job
-                self._safe(lines[i], lambda chunk=lines[i:i + 20], m=mode: self.studio.moresources.add_links("\n".join(chunk), m))
+                chunk = lines[i:i + 20]
+                if not self._safe(chunk[0], lambda c=chunk, m=mode: self.studio.moresources.add_links("\n".join(c), m)):
+                    for line in chunk[1:]:
+                        self._note(line, False, "Not downloaded - see the log")
         for p in plan:
             if p["kind"] == "bandcamp":
                 self._safe(p["line"], lambda u=p["line"]: self._bandcamp(u))
             elif p["kind"] == "page":
                 self._safe(p["line"], lambda u=p["line"]: self._page(u))
 
-    @staticmethod
-    def _safe(line, work):
+    def _safe(self, line, work):
         try:
             work()
             return True
         except Exception as error:  # noqa: BLE001 - one bad link never stops the others
             log.info("Pasted link %s failed: %s", line, error)
             activity.record("downloads", "error", f"Link not downloaded: {line[:120]}", str(error)[:300])
+            self._note(line, False, str(error)[:300])
             return False
 
     def _bandcamp(self, url):
         bc = self.studio.bandcamp
         path = urlparse(url).path
         releases = [url] if re.match(r"^/(album|track)/", path) else bc.discography(url)["releases"]
-        done = sum(1 for release in releases if self._safe(release, lambda r=release: bc.add(r)))
+        with pasted.tag(url):  # fork v157
+            done = sum(1 for release in releases if self._safe(release, lambda r=release: bc.add(r)))
+        self._note(url, bool(done), f"{done} of {len(releases)} release(s) read"
+                                                   if done else "Bandcamp gave nothing to download - see the log")
         activity.record("downloads", "ok" if done else "warn", f"Bandcamp link queued: {url[:120]}" if done else f"Bandcamp link not queued: {url[:120]}",
                         f"{done} of {len(releases)} release(s)")
 
@@ -105,6 +129,8 @@ class AnyLinks:
         wanted = [i["id"] for i in items if i.get("album") and i.get("status") in ("new", "partly")]
         if not wanted:
             activity.record("downloads", "ok", f"Page link: nothing new on {url[:120]}", f"{len(items)} row(s), you have them all")
+            self._note(url, True, f"Nothing new: you have all {len(items)} row(s)")
             return
         pl.get(job["id"], wanted)
         activity.record("downloads", "ok", f"Page link: {len(wanted)} of {len(items)} row(s) searched", url[:300])
+        self._note(url, True, f"{len(wanted)} of {len(items)} row(s) being searched - see From a page")

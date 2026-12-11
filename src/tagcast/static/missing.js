@@ -3,7 +3,7 @@
 // "Missing" on the Downloads page (fork v16+): New releases of the artists you follow,
 // albums in your library that are only partly there, and the wishlist of things no source had.
 // "Get the missing" sends each artist's albums through Galaxy → Bandcamp → Soulseek.
-const missingView = {complete: null, completeQuery: "", completeOpen: new Map(), wishlist: null, wishKind: "album", search: {q: "", data: null, busy: false}, settingsOpen: false, sub: "wishlist", releases: null, picked: new Set(), jobs: [], timer: null, jobTimer: null};
+const missingView = {complete: null, completeQuery: "", completeOpen: new Map(), wishlist: null, wishKind: "album", search: {q: "", data: null, busy: false}, settingsOpen: false, sub: "wishlist", releases: null, picked: new Set(), jobs: [], timer: null, jobTimer: null, links: null, linksAt: 0, linkTimer: null};
 const missingSubs = [["releases", "New releases"], ["complete", "Complete my albums"], ["wishlist", "Wishlist"]];
 
 function missingHtml() {
@@ -11,11 +11,44 @@ function missingHtml() {
   return `<div class="missing-search" id="missing-search-box"><div class="search"><span aria-hidden="true">⌕</span>
       <input id="missing-search" maxlength="20000" placeholder="Search what you have, or paste links to download: YouTube, Spotify, SoundCloud, Audiomack, Bandcamp, any page" aria-label="Search your library, download history and Music folder" value="${escapeHtml(view.search.q)}" autocomplete="off">
       ${view.search.q ? '<button type="button" class="text-action" data-missing-search-clear aria-label="Clear the search">✕</button>' : ""}</div>
-      <div id="missing-search-results" class="missing-search-results">${missingSearchHtml()}</div></div>
+      <div id="missing-search-results" class="missing-search-results">${missingSearchHtml()}</div>
+      <div id="missing-links" class="missing-links">${missingLinksHtml()}</div></div>
     <div class="missing-subs" role="tablist" aria-label="Missing music">${missingSubs.map(([key, label]) =>
       `<button type="button" role="tab" aria-selected="${view.sub === key}" data-missing-sub="${key}">${label}${key === "releases" && view.releases?.unseen ? ` <b class="dl-count">${view.releases.unseen}</b>` : ""}</button>`).join("")}</div>
     ${missingJobsHtml()}
     <div id="missing-body">${missingBodyHtml()}</div>`;
+}
+
+// fork v157: one line per pasted link, so you know whether it arrived before you remove its wish.
+const missingLinkStates = {reading: ["new", "Reading"], downloading: ["new", "Downloading"], done: ["have", "Downloaded"],
+  decide: ["partly", "Needs your decision"], failed: ["failed", "Failed"], skipped: ["downloaded", "Skipped"], note: ["downloaded", "Done"]};
+
+function missingLinksHtml() {
+  // Coming back to the tab: a decision made elsewhere has to show, so a stale list is read again.
+  if (Date.now() - missingView.linksAt > 3000) missingLinksLoad();
+  if (!missingView.links?.length) return "";
+  const rows = missingView.links.map(l => {
+    const [badge, label] = missingLinkStates[l.state] || missingLinkStates.note;
+    const count = l.total > 1 || (l.total && l.state === "downloading") ? `${l.done} of ${l.total}` : "";
+    const detail = [count, l.failed && l.state !== "failed" ? `${l.failed} failed` : "", ["failed", "note"].includes(l.state) ? l.note : ""].filter(Boolean).join(" · ");
+    return `<li><span class="dl-badge ${badge}">${label}</span>
+      <div>${l.title ? `<b>${escapeHtml(l.title)}</b> ` : ""}<span class="muted">${escapeHtml(detail)}${detail ? " · " : ""}${escapeHtml(l.url)}</span></div>
+      ${(l.wishes || []).map(w => `<button type="button" class="button small wish-remove-one" data-missing-link-remove="${escapeHtml(w.id)}" title="Remove “${escapeHtml(w.title)} · ${escapeHtml(w.artist)}” from the wishlist">Remove from Missing</button>`).join("")}</li>`;
+  }).join("");
+  return `<h4>Your pasted links <button type="button" class="text-action" data-missing-links-clear>Clear</button></h4>
+    <ul class="dl-list dl-nofold missing-search-list">${rows}</ul>`;
+}
+
+async function missingLinksLoad() {
+  clearTimeout(missingView.linkTimer);
+  if (missingView.linksLoading) return;
+  missingView.linksLoading = true;
+  try { missingView.links = (await api("/api/links/status"))?.lines || []; } catch { missingView.links = missingView.links || []; }
+  missingView.linksLoading = false;
+  missingView.linksAt = Date.now();
+  if ($("#missing-links")) $("#missing-links").innerHTML = missingLinksHtml();
+  const busy = missingView.links.some(l => l.state === "reading" || l.state === "downloading");
+  if (busy && state.screen === "downloads" && downloadsView.tab === "missing") missingView.linkTimer = setTimeout(missingLinksLoad, 2000);
 }
 
 function missingBodyHtml() {
@@ -59,9 +92,9 @@ async function missingPasteLinks(text) {
   missingView.search.q = ""; missingView.search.data = null;
   if ($("#missing-search-results")) $("#missing-search-results").innerHTML = '<p class="muted" role="status">Sending the links…</p>';
   try {
-    const r = await api("/api/links/any", {lines: text});
-    const c = r.counts, parts = [c.more && `${c.more} to YouTube/Spotify/SoundCloud`, c.bandcamp && `${c.bandcamp} to Bandcamp`, c.page && `${c.page} page(s) read`].filter(Boolean);
-    if ($("#missing-search-results")) $("#missing-search-results").innerHTML = `<p class="muted" role="status">⬇ ${r.links.length} link(s): ${escapeHtml(parts.join(", "))}. They show in the queue; problems go to the log.</p>`;
+    await api("/api/links/any", {lines: text});
+    if ($("#missing-search-results")) $("#missing-search-results").innerHTML = "";
+    await missingLinksLoad();
   } catch (error) {
     if ($("#missing-search-results")) $("#missing-search-results").innerHTML = `<p class="error-text">${escapeHtml(error.message)}</p>`;
   }
@@ -388,6 +421,16 @@ document.addEventListener("click", event => {
       view.searchAs = null;
       downloadsRun(async () => { view.wishlist = await api("/api/wishlist/search-as", {id, artist, title}); missingRefresh(); wishlistLoad(); });
     }
+    return;
+  }
+  const linkRemove = target.closest("[data-missing-link-remove]");
+  if (linkRemove) {
+    const id = linkRemove.dataset.missingLinkRemove;
+    downloadsRun(async () => { view.wishlist = await api("/api/wishlist/remove", {ids: [id]}); view.picked.delete(id); missingRefresh(); await missingLinksLoad(); });
+    return;
+  }
+  if (target.closest("[data-missing-links-clear]")) {
+    downloadsRun(async () => { await api("/api/links/clear", {}); await missingLinksLoad(); });
     return;
   }
   const searchRemove = target.closest("[data-missing-search-remove]");
