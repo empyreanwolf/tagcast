@@ -47,6 +47,18 @@ def spotify_link(url):
     return (m.group(1), m.group(2)) if m else None
 
 
+def embed_names(page):
+    """("A, B", "Title") from the JSON inside open.spotify.com/embed/track/<id>, else None."""
+    m = re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', str(page or ""), re.S)
+    try:
+        entity = json.loads(m.group(1))["props"]["pageProps"]["state"]["data"]["entity"]
+        title = match.clean(entity["name"])
+        artists = ", ".join(a for a in (match.clean(x["name"]) for x in entity["artists"]) if a)
+    except (AttributeError, ValueError, KeyError, TypeError):
+        return None
+    return (artists, title) if artists and title else None
+
+
 def song_row(song):
     """A spotDL song (its ``save`` JSON) as a More-sources row with Spotify's tags."""
     if not isinstance(song, dict):
@@ -221,6 +233,20 @@ class SpotDL:
         return self.status()
 
     # -- reading a link -------------------------------------------------------------------
+
+    def track_names(self, url):
+        """fork v158: (artists, title) of a Spotify song link, from Spotify's public embed page; None when unreadable."""
+        link = spotify_link(url)
+        if not link or link[0] != "track":
+            return None
+        try:
+            import requests
+            page = requests.get(f"https://open.spotify.com/embed/track/{link[1]}", timeout=20,
+                                headers={"User-Agent": "Mozilla/5.0"}).text
+        except Exception as error:  # noqa: BLE001
+            log.info("Spotify page of %s not read: %s", url, error)
+            return None
+        return embed_names(page)
 
     def songs(self, query):
         """Every song behind one Spotify link, or the top Spotify match for a plain-text search

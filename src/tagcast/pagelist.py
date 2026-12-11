@@ -46,6 +46,7 @@ YEAR_TAIL = re.compile(r"\s*[(\[]\s*((?:19|20)\d\d)\s*[)\]]\s*$")
 YEAR_ONLY = re.compile(r"^(?:19|20)\d\d$")
 BY = re.compile(r"^(?P<album>.{2,}?)\s+by\s+(?P<artist>.{2,})$", re.I)
 QUOTED = re.compile(r"^(?P<artist>[^\"“”‘’'«»「」『』]{2,}?)[,:]?(?:\s+|(?=[「『]))[\"“‘«'「『](?P<album>[^\"”’»」』]{1,}?)[\"”’»'」』]$")  # v95: 『』「」
+QUOTED_FIRST = re.compile(r"^[\"“](?P<album>[^\"“”]+)[\"”]\s*(?:[–—―]|\s-\s)\s*(?P<artist>[^\"“”]{2,})$")
 HEADER_WORDS = {"artist", "album", "title", "rank", "year", "release", "band", "name", "no", "position", "label", "genre", "date"}
 TAG = re.compile(r"<[^>]+>")
 NOISE = re.compile(r"^(?:read more|share|reply|comments?|log in|sign up|advertisement|subscribe|menu|home|next|previous|"
@@ -190,6 +191,9 @@ def split_artist_album(line):
         year, text = m.group(1), text[:m.start()].strip()
     if not text or len(text) > MAX_LINE or NOISE.match(text):
         return None
+    m = QUOTED_FIRST.match(text)
+    if m:  # fork v158: “Title: Subtitle” — Artist
+        return m["artist"].strip(" ,:-–—"), m["album"].strip(), year
     m = QUOTED.match(text)
     if m:
         return m["artist"].strip(" ,:-–—"), m["album"].strip(), year

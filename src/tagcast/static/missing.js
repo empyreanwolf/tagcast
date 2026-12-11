@@ -30,10 +30,14 @@ function missingLinksHtml() {
   const rows = missingView.links.map(l => {
     const [badge, label] = missingLinkStates[l.state] || missingLinkStates.note;
     const count = l.total > 1 || (l.total && l.state === "downloading") ? `${l.done} of ${l.total}` : "";
-    const detail = [count, l.failed && l.state !== "failed" ? `${l.failed} failed` : "", ["failed", "note"].includes(l.state) ? l.note : ""].filter(Boolean).join(" · ");
+    const via = l.total && l.source ? `via ${downloadsSourceLabels[l.source] || l.source}` : "";
+    // fork v158: when no source has a Spotify song, spodown is the last resort - you pass its bot check yourself.
+    const spodown = l.state === "failed" && l.url.includes("open.spotify.com/")
+      ? `<a class="button small wish-remove-one" href="https://spodown.com/en/" target="_blank" rel="noopener" data-missing-spodown="${escapeHtml(l.url)}" title="Copies the Spotify link, then opens spodown.com: paste it there">Open in spodown</a>` : "";
+    const detail = [count, via, l.failed && l.state !== "failed" ? `${l.failed} failed` : "", ["failed", "note"].includes(l.state) ? l.note : ""].filter(Boolean).join(" · ");
     return `<li><span class="dl-badge ${badge}">${label}</span>
       <div>${l.title ? `<b>${escapeHtml(l.title)}</b> ` : ""}<span class="muted">${escapeHtml(detail)}${detail ? " · " : ""}${escapeHtml(l.url)}</span></div>
-      ${(l.wishes || []).map(w => `<button type="button" class="button small wish-remove-one" data-missing-link-remove="${escapeHtml(w.id)}" title="Remove “${escapeHtml(w.title)} · ${escapeHtml(w.artist)}” from the wishlist">Remove from Missing</button>`).join("")}</li>`;
+      ${spodown}${(l.wishes || []).map(w => `<button type="button" class="button small wish-remove-one" data-missing-link-remove="${escapeHtml(w.id)}" title="Remove “${escapeHtml(w.title)} · ${escapeHtml(w.artist)}” from the wishlist">Remove from Missing</button>`).join("")}</li>`;
   }).join("");
   return `<h4>Your pasted links <button type="button" class="text-action" data-missing-links-clear>Clear</button></h4>
     <ul class="dl-list dl-nofold missing-search-list">${rows}</ul>`;
@@ -421,6 +425,11 @@ document.addEventListener("click", event => {
       view.searchAs = null;
       downloadsRun(async () => { view.wishlist = await api("/api/wishlist/search-as", {id, artist, title}); missingRefresh(); wishlistLoad(); });
     }
+    return;
+  }
+  const spodownLink = target.closest("[data-missing-spodown]");
+  if (spodownLink) {  // the link itself opens the site
+    navigator.clipboard?.writeText(spodownLink.dataset.missingSpodown).then(() => toast("Spotify link copied. Paste it into spodown."), () => {});
     return;
   }
   const linkRemove = target.closest("[data-missing-link-remove]");

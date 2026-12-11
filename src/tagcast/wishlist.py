@@ -99,6 +99,15 @@ def owned_from(item, check):
     return {"sure": bool(sure), "you_have": [{k: r.get(k) for k in ("title", "artist", "album", "tracks")} for r in rows[:3]]}
 
 
+def _unswap(item):
+    """fork v158: a pasted “Septa: Train of Thought” — Artist row was saved as artist “Train of Thought” — Artist”,
+    title “Septa”. Put such a wish the right way round."""
+    head, mark, artist = str(item.get("artist", "")).partition("” — ")
+    if mark and head and artist:
+        item["artist"] = artist.strip()
+        item["title"] = f"{item.get('title', '')}: {head.strip(' “')}"
+
+
 class Wishlist:
     def __init__(self, studio, scheduler=True):
         self.studio = studio
@@ -110,6 +119,7 @@ class Wishlist:
         self.progress = None
         seen = set()
         for item in self.state["items"]:  # fork v110: keys follow the looser title matching; drop doubles that now collide
+            _unswap(item)
             item["key"] = self._key(item.get("kind", "song"), item.get("artist", ""), item.get("title", ""))
         self.state["items"] = [i for i in self.state["items"] if not (i["key"] in seen or seen.add(i["key"]))]
         self.drop_vinyl()

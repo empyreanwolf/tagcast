@@ -1006,6 +1006,20 @@ class Discography:
         log.info("Bandcamp skipped %s - %s: %s", name, title, reason)
         return reason
 
+    def _bandcamp_song(self, name, title, keep_title_track=True):
+        """fork v158: ("Bandcamp", note) for this song wherever it sits on Bandcamp, else None. When the title may be
+        an album's, a song from the album of the same name is not taken for it."""
+        if "bandcamp" in self.skipped:
+            return None
+        try:
+            bandcamp = self.studio.bandcamp
+            hit = bandcamp.find_song_by_search(name, title)
+            if hit and (keep_title_track or album_key(hit["album"]) != album_key(title)):
+                return "Bandcamp", self._summary(bandcamp.add(hit["url"], album=hit["album"]))
+        except Exception as error:  # noqa: BLE001 - the next source is tried
+            log.info("Bandcamp song search %s - %s failed: %s", name, title, error)
+        return None
+
     def _soundcloud_album(self, name, title, expected=None):
         """("SoundCloud", note) when found as a set on the artist's own account, else None (v96)."""
         moresources = getattr(self.studio, "moresources", None)
@@ -1186,6 +1200,10 @@ class Discography:
         why = self._bandcamp_album(name, title, ctx)
         if isinstance(why, tuple):
             return why
+        if (expected or 1) == 1:  # fork v158: a "release" is often one song on somebody's album
+            found = self._bandcamp_song(name, title, keep_title_track=expected == 1)
+            if found:
+                return found
         tried += [f"Galaxy · {galaxy_note}" if galaxy_note and galaxy_note != NOT_FOUND else f"Galaxy · query “{name} {title}”: not found",
                   f"Bandcamp · {why}"]  # fork v117: say "switched off" / "paused" when that is what happened
         # 2b. SoundCloud: the artist's own account only (v96)
@@ -1454,6 +1472,9 @@ class Discography:
                     return "Bandcamp", self._summary(self.studio.bandcamp.add(release["url"], [track["num"]]))
             except LibraryError as error:
                 log.info("Bandcamp song failed: %s", error)
+        found = self._bandcamp_song(name, title)
+        if found:
+            return found
         found = self._soundcloud_song(name, title, album)
         if found:
             return found

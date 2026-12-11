@@ -125,5 +125,6 @@ def _row(url, read, ok, note, rows, listed, wishes):
     saved = [r for r, s in zip(rows, states) if s == "done"]
     matched = [{"id": w["id"], "title": w.get("title", ""), "artist": w.get("artist", "")} for w in wishes
                if state == "done" and any(_matches(w, r, artist_keys, song_key, album_key) for r in saved)]
-    return {"url": url, "state": state, "title": match.clean(_title(rows)), "done": done, "failed": failed,
+    source = next((r.get("source", "") for r, s in zip(rows, states) if s != "skipped"), "")
+    return {"url": url, "source": source, "state": state, "title": match.clean(_title(rows)), "done": done, "failed": failed,
             "total": len(rows), "note": note, "wishes": matched}

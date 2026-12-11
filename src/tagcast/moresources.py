@@ -782,7 +782,13 @@ class MoreSources(YtdlpWorker):
 
     def _add_link(self, url, site, mode):
         if site == "Spotify":  # v66: spotDL reads Spotify's tags and finds each song on YouTube Music
-            rows = self.studio.spotify.songs(url)
+            try:
+                rows = self.studio.spotify.songs(url)
+            except LibraryError as error:
+                found = self._other_sources(url) if "found no songs" in str(error) else None
+                if found is None:
+                    raise
+                return found
             result = self.add(rows, link=url)
             return {"line": url, "ok": True, "note": self._spotify_note(rows, result)}
         if site == "YouTube" and youtube_topic.is_channel_home(url):
@@ -859,6 +865,19 @@ class MoreSources(YtdlpWorker):
                 + (f" ({album})" if total > 1 and album and kind != "mix" else "")
                 + (f", {result['held']} waiting in Needs your decision" if result.get("held") else "")
                 + (" · only the first 200 songs" if cut else "")}
+
+    def _other_sources(self, url):
+        """fork v158: spotDL has no YouTube Music match for this song link: ask every other source for it by name."""
+        names = self.studio.spotify.track_names(url)
+        if not names:
+            return None
+        artist, title = names
+        ctx = {"bandcamp": None, "bandcamp_checked": False, "job": None}
+        source, note = self.studio.discography._song(artist, title, "", ctx)
+        if source:
+            return {"line": url, "ok": True, "note": f"Not on YouTube Music, found on {source}: {note}"}
+        return {"line": url, "ok": False,
+                "note": f"{artist} - {title}: not on YouTube, Galaxy, Bandcamp, SoundCloud or Soulseek"}
 
     def _topic_releases(self, url):
         try:

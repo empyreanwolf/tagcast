@@ -12,6 +12,7 @@ at most about once per second and kept for 10 minutes (stream links expire, so a
 its album page again when needed).
 """
 
+import difflib
 import html as htmllib
 import json
 import logging
@@ -187,6 +188,22 @@ def album_search_results(page):
     return out
 
 
+def track_search_results(page):
+    """[(url, title, artist, album)] from a bandcamp.com/search?item_type=t page (fork v158)."""
+    out = []
+    for block in re.split(r'<li class="searchresult', page)[1:]:
+        m = re.search(r'<div class="heading">\s*<a href="([^"]+)"[^>]*>\s*([^<]+?)\s*</a>', block)
+        sub = re.search(r'<div class="subhead">(.*?)</div>', block, re.S)
+        if not m or not sub:
+            continue
+        plain = " ".join(htmllib.unescape(re.sub(r"<[^>]+>", " ", sub.group(1))).split())
+        by = re.search(r"^(?:from\s+(?P<album>.+?)\s+)?by\s+(?P<artist>.+)$", plain, re.I)
+        if by:
+            out.append((htmllib.unescape(m.group(1)).split("?")[0].rstrip("/"), htmllib.unescape(m.group(2)).strip(),
+                        by["artist"], by["album"] or ""))
+    return out
+
+
 # -- the service -------------------------------------------------------------------------
 
 class Bandcamp(FileWorker):
@@ -306,7 +323,7 @@ class Bandcamp(FileWorker):
 
     # -- queueing ---------------------------------------------------------------------------
 
-    def add(self, url, nums=None):
+    def add(self, url, nums=None, album=""):
         """Queue the songs of one album (all, or the chosen track numbers)."""
         base, path = base_url(url)
         release = self.release(base + path)
@@ -316,7 +333,7 @@ class Bandcamp(FileWorker):
         for t in release["tracks"]:
             if not t["stream"] or (wanted is not None and t["num"] not in wanted):
                 continue
-            items.append({"kind": "song", "title": t["title"], "artist": t["artist"], "album": release["title"],
+            items.append({"kind": "song", "title": t["title"], "artist": t["artist"], "album": album or release["title"],
                           "payload": {"id": f"{release['url']}#{t['num']}", "source": "bandcamp", "page_url": release["url"],
                                       "num": t["num"], "artists": [t["artist"]], "album_artist": release["artist"],
                                       "track_total": total, "year": release["year"], "art": release["art"],
@@ -383,6 +400,23 @@ class Bandcamp(FileWorker):
                 continue
             if album_key(release["title"]) == want_title:
                 return release
+        return None
+
+    def find_song_by_search(self, name, title):
+        """fork v158: Bandcamp's song search, which also finds songs inside albums: {"url", "album"} or None."""
+        from .downloads import artist_keys, fuzzy_title_key, song_key, title_versions
+
+        def nearly(a, b):  # "Doubt In Mind" is Bandcamp's "Doubt In My Mind"
+            x, y = (fuzzy_title_key(t).replace(" ", "") for t in (a, b))
+            return title_versions(a) == title_versions(b) and re.findall(r"\d+", x) == re.findall(r"\d+", y) and len(x) >= 8 and difflib.SequenceMatcher(None, x, y).ratio() >= 0.9
+        first = re.split(r"\s*(?:,|&|;|\s[x×]\s|\sfeat\.?\s|\sft\.?\s)\s*", str(name or ""), flags=re.I)[0]
+        bare = re.sub(r"\s*[(\[][^)\]]*[)\]]", "", title).strip() or title
+        page = self.page(f"https://bandcamp.com/search?q={requests.utils.quote(f'{first} {bare}')}&item_type=t")
+        for url, found_title, artist, album in track_search_results(page)[:8]:
+            if song_key(found_title) != song_key(title) and not nearly(found_title, title):
+                continue
+            if artist_keys(name) & artist_keys(artist):
+                return {"url": url, "album": album}
         return None
 
     def find_track(self, release, title):

@@ -12812,3 +12812,13 @@ test("v157: each pasted link shows what happened, and a saved one offers to remo
   assert.doesNotMatch(html, /<b>x<\/b>/);
   assert.match(html, /data-missing-links-clear/);
 });
+
+test("v158: a failed Spotify link offers spodown as the last resort, other failures do not", async () => {
+  const p = page(); await settle();
+  p.run(`missingView.links = [
+    {url: "https://open.spotify.com/track/abc", state: "failed", title: "", done: 0, total: 0, failed: 0, note: "nothing", wishes: []},
+    {url: "https://youtu.be/b", state: "failed", title: "", done: 0, total: 0, failed: 0, note: "Private", wishes: []}]; missingView.linksAt = Date.now()`);
+  const html = p.run("missingLinksHtml()");
+  assert.equal(html.match(/data-missing-spodown=/g).length, 1);
+  assert.match(html, /href="https:\/\/spodown\.com\/en\/"[^>]*data-missing-spodown="https:\/\/open\.spotify\.com\/track\/abc"[^>]*>Open in spodown/);
+});
