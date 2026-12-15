@@ -130,16 +130,16 @@ function galaxyResultsHtml() {
       <td>${galaxyThumb(t.source, t.pic_id, 100)}</td>
       <td>${escapeHtml(t.title)}${galaxyIsInstrumental(t) ? ' <span class="pill">Instrumental</span>' : ""}</td>
       <td>${t.artists.map(a => `<button type="button" class="text-action" data-galaxy-artist="${escapeHtml(a)}">${escapeHtml(a)}</button>`).join(", ") || "—"}</td>
-      <td>${t.album ? `<button type="button" class="text-action" data-galaxy-album="${escapeHtml(t.album)}" data-artist="${escapeHtml(t.artists[0] || "")}">${escapeHtml(t.album)}</button>${view.years[t.album] ? ` <span class="muted">(${view.years[t.album]})</span>` : ""}` : "—"}</td>
+      <td>${t.album ? `<button type="button" class="text-action" data-galaxy-album="${escapeHtml(t.album)}" data-gx-artist="${escapeHtml(t.artists[0] || "")}">${escapeHtml(t.album)}</button>${view.years[t.album] ? ` <span class="muted">(${view.years[t.album]})</span>` : ""}` : "—"}</td>
       <td>${galaxyBadge(t)}</td>
       <td><button type="button" class="button small" data-galaxy-dl="${escapeHtml(galaxyKey(t))}" ${t.queued ? "disabled" : ""}>⬇ Download</button></td></tr>`).join("")}</tbody></table></div>`
       : `<p class="muted">${data.mode === "artist" ? `No songs where “${escapeHtml(data.query)}” is credited.` : "Nothing found."}</p>`}
     ${albums.length ? `<h3>Albums (${albums.length})</h3>${galaxyAlbumBarHtml(albums)}<ul class="galaxy-albums">${albums.map(a => `<li>
-      <button type="button" class="galaxy-album-card" data-galaxy-album="${escapeHtml(a.name)}" data-artist="${escapeHtml(data.query)}" aria-label="Open ${escapeHtml(a.name)}">
+      <button type="button" class="galaxy-album-card" data-galaxy-album="${escapeHtml(a.name)}" data-gx-artist="${escapeHtml(data.query)}" aria-label="Open ${escapeHtml(a.name)}">
         ${galaxyThumb(a.source, a.pic_id, 300, "galaxy-album-art")}<span><b>${escapeHtml(a.name)}</b>${view.years[a.name] ? `<br><span class="muted">${view.years[a.name]}</span>` : ""}</span></button>
       <label class="checkline"><input type="checkbox" data-galaxy-album-tick="${escapeHtml(a.name)}" ${galaxyAlbumTicked(a.name) ? "checked" : ""} ${a.name === "Unknown Album" ? "disabled" : ""}> <span class="dl-badge ${galaxyAlbumStatus(a.name) === "missing" ? "new" : galaxyAlbumStatus(a.name)}">${galaxyAlbumLabels[galaxyAlbumStatus(a.name)]}</span></label>
       <span class="muted">${a.songs} ${a.songs === 1 ? "song" : "songs"} here</span>
-      <button type="button" class="button small" data-galaxy-album-dl="${escapeHtml(a.name)}" data-artist="${escapeHtml(data.query)}" ${a.name === "Unknown Album" ? "disabled" : ""}>⬇ Download album</button></li>`).join("")}</ul>` : ""}`;
+      <button type="button" class="button small" data-galaxy-album-dl="${escapeHtml(a.name)}" data-gx-artist="${escapeHtml(data.query)}" ${a.name === "Unknown Album" ? "disabled" : ""}>⬇ Download album</button></li>`).join("")}</ul>` : ""}`;
 }
 
 function galaxyAlbumBarHtml(albums) {
@@ -202,7 +202,7 @@ function galaxyAlbumListHtml() {
     <ul class="dl-list dl-nofold galaxy-album-list">${list.albums.map((a, i) => `<li>${galaxyThumb(a.source, a.pic_id, 100)}
       <div><b>${escapeHtml(a.name)}</b> <span class="muted">· ${escapeHtml(a.artist)} · ${a.tracks} ${a.tracks === 1 ? "track" : "tracks"} · ${escapeHtml(a.source)}</span>
         ${a.different_artist ? ' <span class="pill missing">Different artist</span>' : ""}</div>
-      <span class="dl-row-actions"><button type="button" class="button small" data-galaxy-album="${escapeHtml(a.name)}" data-artist="${escapeHtml(a.artist)}">Open</button>
+      <span class="dl-row-actions"><button type="button" class="button small" data-galaxy-album="${escapeHtml(a.name)}" data-gx-artist="${escapeHtml(a.artist)}">Open</button>
       <button type="button" class="button small primary" data-galaxy-album-get="${i}">⬇ Download</button></span></li>`).join("")}</ul>`;
 }
 
@@ -370,7 +370,7 @@ document.addEventListener("click", event => {
   const artist = target.closest("[data-galaxy-artist]");
   if (artist) { Object.assign(view, {mode: "artist", query: artist.dataset.galaxyArtist}); galaxySearch(); return; }
   const album = target.closest("[data-galaxy-album]");
-  if (album) { galaxyOpenAlbum(album.dataset.galaxyAlbum, album.dataset.artist); return; }
+  if (album) { galaxyOpenAlbum(album.dataset.galaxyAlbum, album.dataset.gxArtist); return; }
   const albumGet = target.closest("[data-galaxy-album-get]");
   if (albumGet) {
     const a = view.albumList?.albums[Number(albumGet.dataset.galaxyAlbumGet)];
@@ -399,7 +399,7 @@ document.addEventListener("click", event => {
   if (target.closest("[data-galaxy-album-all]")) { downloadsRun(() => galaxyAdd(galaxyWanted(view.album.tracks), view.album)); return; }
   if (target.closest("[data-galaxy-albums-selected]")) { galaxyDownloadTicked(); return; }
   const albumDl = target.closest("[data-galaxy-album-dl]");
-  if (albumDl) downloadsRun(() => galaxyDownloadAlbum(albumDl.dataset.galaxyAlbumDl, albumDl.dataset.artist));
+  if (albumDl) downloadsRun(() => galaxyDownloadAlbum(albumDl.dataset.galaxyAlbumDl, albumDl.dataset.gxArtist));
 });
 
 document.addEventListener("change", event => {

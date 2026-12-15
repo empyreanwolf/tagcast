@@ -167,3 +167,12 @@ class SpotifyArtistTests(unittest.TestCase):
         with self.assertRaises(PageError) as caught:
             pages.collect("https://open.spotify.com/artist/0wZbdAcNn6AjGlNUZek9j4/discography/all")
         self.assertIn("app key", str(caught.exception))
+
+
+class GalaxyButtonTests(unittest.TestCase):
+    def test_galaxy_buttons_do_not_carry_data_artist(self):
+        """fork v160: data-artist is the app-wide "open this artist" link, so a Download album button with it left the page."""
+        from pathlib import Path
+        source = (Path(__file__).parents[1] / "src" / "tagcast" / "static" / "galaxy.js").read_text(encoding="utf-8")
+        self.assertNotIn("data-artist=", source)
+        self.assertNotIn("dataset.artist", source)
