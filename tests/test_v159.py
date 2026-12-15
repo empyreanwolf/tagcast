@@ -124,3 +124,46 @@ class CookieTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SpotifyArtistTests(unittest.TestCase):
+    """fork v160"""
+
+    def reply(self, status, data):
+        return type("R", (), {"status_code": status, "json": lambda s: data})()
+
+    def session(self, pages, first_status=200):
+        calls = []
+
+        class S:
+            def post(s, *a, **k): return self_.reply(200, {"access_token": "t"})
+            def get(s, url, params=None, headers=None, timeout=0):
+                calls.append((url, params))
+                if first_status != 200 and len(calls) == 1:
+                    return self_.reply(first_status, {})
+                return self_.reply(200, pages[len([c for c in calls if c]) - 1 - (1 if first_status != 200 else 0)])
+        self_ = self
+        return S(), calls
+
+    def test_albums_are_listed_across_pages(self):
+        from tagcast import spotify_find
+        a = {"name": "Albm", "release_date": "2020-01-01", "artists": [{"name": "Ransom"}]}
+        b = {"name": "Sngl", "release_date": "2021", "artists": [{"name": "Ransom"}, {"name": "X"}]}
+        s, calls = self.session([{"items": [a], "next": "https://api.spotify.com/v1/next"}, {"items": [b], "next": None}])
+        self.assertEqual(spotify_find.artist_albums(s, "i", "s", "id1"),
+                         [("Ransom", "Albm", "2020"), ("Ransom", "Sngl", "2021")])
+
+    def test_a_key_held_to_small_pages_retries_with_ten(self):
+        from tagcast import spotify_find
+        a = {"name": "Albm", "release_date": "2020", "artists": [{"name": "Ransom"}]}
+        s, calls = self.session([{"items": [a], "next": None}], first_status=400)
+        self.assertEqual(len(spotify_find.artist_albums(s, "i", "s", "id1")), 1)
+        self.assertEqual(calls[1][1]["limit"], 10)
+
+    def test_no_key_says_where_to_add_it(self):
+        from tagcast.pagelist import PageError
+        pages = PageList(LocalStudio())
+        pages.studio.spotify = type("S", (), {"state": {}})()
+        with self.assertRaises(PageError) as caught:
+            pages.collect("https://open.spotify.com/artist/0wZbdAcNn6AjGlNUZek9j4/discography/all")
+        self.assertIn("app key", str(caught.exception))

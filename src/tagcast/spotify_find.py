@@ -61,6 +61,40 @@ def pick(hits, artist, album, expected=None):
     return [r[4] for r in ranked[:MAX_PICKS]]
 
 
+def artist_albums(session, client_id, client_secret, artist_id):
+    """fork v160: [(artist, album, year)] of an artist's albums, singles and compilations (client-credentials key)."""
+    try:
+        token = session.post(TOKEN_URL, data={"grant_type": "client_credentials"}, auth=(client_id, client_secret), timeout=TIMEOUT)
+    except Exception as error:
+        raise FindError(f"Spotify did not answer ({error}).") from None
+    if token.status_code != 200 or not (token.json() or {}).get("access_token"):
+        raise FindError("Spotify refused your app key. Check the Client ID and Secret under More sources > Spotify.")
+    headers = {"Authorization": f"Bearer {token.json()['access_token']}"}
+    url, params, out, limit = f"https://api.spotify.com/v1/artists/{artist_id}/albums", {"include_groups": "album,single,compilation", "limit": 50}, [], 50
+    for _ in range(40):
+        try:
+            reply = session.get(url, params=params, headers=headers, timeout=TIMEOUT)
+        except Exception as error:
+            raise FindError(f"Spotify did not answer ({error}).") from None
+        if reply.status_code == 400 and limit > 10:  # some keys are held to smaller pages
+            limit = 10
+            params = {**(params or {}), "limit": 10}
+            continue
+        if reply.status_code == 429:
+            raise FindError("Spotify is limiting requests right now. Try again in a few minutes.")
+        if reply.status_code != 200:
+            raise FindError(f"Spotify would not list this artist's albums (error {reply.status_code}).")
+        data = reply.json() or {}
+        for a in data.get("items") or []:
+            names = [x.get("name") for x in a.get("artists") or [] if x.get("name")]
+            if a.get("name") and names:
+                out.append((names[0], a["name"], str(a.get("release_date") or "")[:4]))
+        url, params = data.get("next"), None
+        if not url:
+            break
+    return out
+
+
 def official_search(session, client_id, client_secret, artist, album):
     """Albums matching ``artist``/``album`` from Spotify's official search (client-credentials key)."""
     try:

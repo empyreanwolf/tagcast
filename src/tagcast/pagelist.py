@@ -341,6 +341,22 @@ class PageList:
         except (ValueError, KeyError):
             raise PageError("Wikipedia has no such page.") from None
 
+    def _spotify_artist(self, url):
+        """fork v160: an artist or discography link lists every album, single and compilation (needs your Spotify app key)."""
+        import requests as _requests
+        from . import spotify, spotify_find
+        state = self.studio.spotify.state
+        if not (state.get("client_id") and state.get("client_secret")):
+            raise PageError("An artist link needs your free Spotify app key: add it under More sources > Spotify.")
+        artist_id = spotify.spotify_link(url)[1]
+        try:
+            rows = spotify_find.artist_albums(_requests.Session(), state["client_id"], state["client_secret"], artist_id)
+        except spotify_find.FindError as error:
+            raise PageError(str(error)) from None
+        if not rows:
+            raise PageError("Spotify lists no albums for this artist.")
+        return [{"artist": a, "album": t, "year": y, "raw": f"{a} - {t}", "song": False} for a, t, y in rows]
+
     def _spotify(self, url):
         charts = self.studio.charts
         rows = charts._spotify(charts._spotify_id(url))
@@ -356,6 +372,8 @@ class PageList:
         link = check_link(link)
         host = (urlparse(link).hostname or "").lower()
         if host.endswith("spotify.com"):
+            if re.search(r"/artist/[A-Za-z0-9]{10,40}", link):
+                return self._spotify_artist(link)
             return self._spotify(link)
         if host.endswith("reddit.com"):
             return candidates_from_lines(self._reddit(link), loose=True)
