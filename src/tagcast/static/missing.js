@@ -26,7 +26,11 @@ const missingLinkStates = {reading: ["new", "Reading"], downloading: ["new", "Do
 function missingLinksHtml() {
   // Coming back to the tab: a decision made elsewhere has to show, so a stale list is read again.
   if (Date.now() - missingView.linksAt > 3000) missingLinksLoad();
-  if (!missingView.links?.length) return "";
+  const phone = (missingView.phone || []).map(p => `<li><span class="dl-badge partly">From your phone</span>
+      <div><b>${escapeHtml(p.artist)}</b> <span class="muted">· pick the albums to download</span></div>
+      <button type="button" class="button small wish-remove-one" data-missing-phone-open="${escapeHtml(p.artist)}" data-missing-phone-id="${escapeHtml(p.id)}">Open discography</button></li>`).join("");
+  const phoneHtml = phone ? `<h4>Artists you queued on your phone</h4><ul class="dl-list dl-nofold missing-search-list">${phone}</ul>` : "";
+  if (!missingView.links?.length) return phoneHtml;
   const rows = missingView.links.map(l => {
     const [badge, label] = missingLinkStates[l.state] || missingLinkStates.note;
     const count = l.total > 1 || (l.total && l.state === "downloading") ? `${l.done} of ${l.total}` : "";
@@ -39,7 +43,7 @@ function missingLinksHtml() {
       <div>${l.title ? `<b>${escapeHtml(l.title)}</b> ` : ""}<span class="muted">${escapeHtml(detail)}${detail ? " · " : ""}${escapeHtml(l.url)}</span></div>
       ${spodown}${(l.wishes || []).map(w => `<button type="button" class="button small wish-remove-one" data-missing-link-remove="${escapeHtml(w.id)}" title="Remove “${escapeHtml(w.title)} · ${escapeHtml(w.artist)}” from the wishlist">Remove from Missing</button>`).join("")}</li>`;
   }).join("");
-  return `<h4>Your pasted links <button type="button" class="text-action" data-missing-links-clear>Clear</button></h4>
+  return `${phoneHtml}<h4>Your pasted links <button type="button" class="text-action" data-missing-links-clear>Clear</button></h4>
     <ul class="dl-list dl-nofold missing-search-list">${rows}</ul>`;
 }
 
@@ -48,6 +52,7 @@ async function missingLinksLoad() {
   if (missingView.linksLoading) return;
   missingView.linksLoading = true;
   try { missingView.links = (await api("/api/links/status"))?.lines || []; } catch { missingView.links = missingView.links || []; }
+  try { missingView.phone = (await api("/api/phone/status"))?.pending_artists || []; } catch { missingView.phone = missingView.phone || []; }
   missingView.linksLoading = false;
   missingView.linksAt = Date.now();
   if ($("#missing-links")) $("#missing-links").innerHTML = missingLinksHtml();
@@ -436,6 +441,12 @@ document.addEventListener("click", event => {
   if (linkRemove) {
     const id = linkRemove.dataset.missingLinkRemove;
     downloadsRun(async () => { view.wishlist = await api("/api/wishlist/remove", {ids: [id]}); view.picked.delete(id); missingRefresh(); await missingLinksLoad(); });
+    return;
+  }
+  const phoneOpen = target.closest("[data-missing-phone-open]");
+  if (phoneOpen) {  // fork v162: an artist queued on the phone: open its discography, and take it off this list
+    const name = phoneOpen.dataset.missingPhoneOpen, id = phoneOpen.dataset.missingPhoneId;
+    downloadsRun(async () => { await api("/api/phone/done", {id}); showDiscography(name); });
     return;
   }
   if (target.closest("[data-missing-links-clear]")) {

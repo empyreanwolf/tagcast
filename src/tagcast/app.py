@@ -406,6 +406,8 @@ class Handler(SimpleHTTPRequestHandler):
             self._run(lambda: self.studio.lyrics_job.preview(query.get("track_id", ""), query.get("source", ""), query.get("lyric_id", "")))
         elif url.path == "/api/downloads":
             self._run(self.studio.download_manager.view)
+        elif url.path == "/api/phone/status":
+            self._run(self.studio.phone.status)
         elif url.path == "/api/links/status":
             self._run(self.studio.anylinks.status)
         elif url.path == "/api/downloads/queue":
@@ -616,6 +618,8 @@ class Handler(SimpleHTTPRequestHandler):
             "/api/spotify/install": lambda b: self.studio.spotify.install(),
             "/api/spotify/settings": lambda b: self.studio.spotify.save_settings(b),
             "/api/spotify/search": lambda b: self.studio.moresources.spotify_search(b.get("query")),
+            "/api/phone/queue": lambda b: self.studio.phone.receive(b.get("items")),
+            "/api/phone/done": lambda b: self.studio.phone.finish(str(b.get("id") or "")[:40]),
             "/api/links/clear": lambda b: self.studio.anylinks.clear(),
             "/api/links/any": lambda b: self.studio.anylinks.paste(str(b.get("lines") or "")[:100000]),
             "/api/more/split/plan": lambda b: self.studio.moresources.plan_split(

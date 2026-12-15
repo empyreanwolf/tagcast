@@ -85,6 +85,7 @@ from .tasks import TaskQueue
 from .updates import UpdateChecker
 from .wishlist import Wishlist
 from .found_via import FoundVia
+from .phone import PhoneQueue
 
 log = logging.getLogger("tagcast")
 
@@ -507,6 +508,7 @@ class Studio:
         self.new_releases = NewReleases(self)
         self.wishlist = Wishlist(self)
         self.found_via = FoundVia(self)  # fork v144
+        self.phone = PhoneQueue(self)  # fork v162
         self.completion = Completion(self)
         self.tagclean = TagClean(self)
         self.uploader = Uploader(self)
