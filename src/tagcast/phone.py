@@ -117,6 +117,47 @@ class PhoneQueue:
         songs.discard("|"), albums.discard("|")
         return {"ok": True, "songs": sorted(songs), "albums": sorted(albums)}
 
+    def command(self, action, artist="", item=""):
+        """fork v164: a button in the phone's menu. Only these actions exist; nothing else can be started from the phone."""
+        artist = match.clean(artist)
+        if action == "get-all":
+            if not artist:
+                raise LibraryError("Which artist?")
+            self.studio.discography.get_all(artist)
+            if item:
+                self.finish(item)
+            return {"ok": True, "message": f"Getting every album of {artist} you do not have. Follow it in Tagcast under Downloads."}
+        if action == "missing":
+            self.studio.completion.scan()
+            return {"ok": True, "message": "Checking your albums for missing tracks. It takes a while; ask for Health to see the count."}
+        raise LibraryError("That action is not available from the phone.")
+
+    def health(self):
+        """fork v164: one short summary for the phone. A part that fails is left out (None) and never fails the rest."""
+        def part(read):
+            try:
+                return read()
+            except Exception as error:  # noqa: BLE001 - any one check may fail, e.g. no account yet
+                log.info("Phone health: a check failed: %s", error)
+                return None
+
+        def services():
+            data = self.studio.service_status.get()
+            problems = [f"{s['name']}: {s['state']}" for s in data.get("services", []) if s.get("state") in ("outage", "degraded")]
+            return {"overall": data.get("overall", "unknown"), "problems": problems, "stale": bool(data.get("stale"))}
+
+        def missing():
+            data = self.studio.completion.view()
+            return {"albums": len(data.get("albums") or []), "scanned": data.get("scanned") or 0}
+
+        def pending(read):
+            return lambda: int((read().get("counts") or {}).get("pending") or 0)
+
+        return {"ok": True, "services": part(services), "missing": part(missing),
+                "wishlist": part(lambda: len(self.studio.wishlist.view()["items"])),
+                "duplicates": part(pending(lambda: self.studio.duplicate_cleanup.view(0, 1))),
+                "tag_fixes": part(pending(lambda: self.studio.cleanup.view(0, 1)))}
+
     def status(self):
         """Each item with how it stands: looking (still on the wishlist), done, reading, review or failed."""
         wishes = {w["id"]: w for w in self.studio.wishlist.view()["items"]}
