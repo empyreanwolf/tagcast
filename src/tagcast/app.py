@@ -408,6 +408,8 @@ class Handler(SimpleHTTPRequestHandler):
             self._run(self.studio.download_manager.view)
         elif url.path == "/api/phone/status":
             self._run(self.studio.phone.status)
+        elif url.path == "/api/phone/library":
+            self._run(self.studio.phone.library_keys)
         elif url.path == "/api/links/status":
             self._run(self.studio.anylinks.status)
         elif url.path == "/api/downloads/queue":

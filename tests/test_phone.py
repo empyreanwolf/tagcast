@@ -74,3 +74,27 @@ class PhoneQueueTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LibraryKeysTests(unittest.TestCase):
+    """fork v163: the list of songs and albums you own, for the phone's "Have it" tag."""
+
+    def lib(self):
+        names = {1: "Ransom", 2: "Björk", 3: "The Roots"}
+        tracks = {10: {"title": "Song (feat. Guest)", "artist_id": 1, "album_id": 100},
+                  11: {"title": "Hyperballad", "artist_id": 2, "album_id": 101},
+                  12: {"title": "Gone", "artist_id": 3, "album_id": 102, "trashed": True}}
+        albums = {100: {"name": "Alb", "artist_id": 1}, 101: {"name": "Post", "artist_id": 2}, 102: {"name": "Gone LP", "artist_id": 3}}
+        return SimpleNamespace(tracks=tracks, albums=albums, artist_name=lambda i: names[i])
+
+    def test_keys_ignore_case_accents_features_and_trashed(self):
+        queue, studio = make()
+        studio._library = lambda: (self.lib(), 1)
+        out = queue.library_keys()
+        self.assertEqual(sorted(out["songs"]), ["bjork|hyperballad", "ransom|song"])
+        self.assertEqual(sorted(out["albums"]), ["bjork|post", "ransom|alb"])
+
+    def test_key_helper_matches_the_phone_rules(self):
+        from tagcast.phone import have_key
+        self.assertEqual(have_key("The Roots", "Don't Say Nuthin' [Remastered 2011]"), "roots|don t say nuthin")
+        self.assertEqual(have_key("A & B", "X"), "a and b|x")

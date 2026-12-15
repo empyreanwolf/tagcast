@@ -5,7 +5,9 @@ pasted-links box, and an artist waits for you to pick albums in Discography. Eve
 sending the same list twice does nothing twice."""
 
 import logging
+import re
 import threading
+import unicodedata
 import time
 
 from . import artist_match as match
@@ -16,6 +18,26 @@ STATE_FILE = "phone_queue.json"
 KINDS = ("song", "album", "link", "artist")
 MAX_ITEMS = 200
 KEEP = 300
+
+
+_BRACKET = re.compile(r"[(\[（【][^)\]）】]*[)\]）】]")
+_FEAT = re.compile(r"\s+(?:feat\.?|ft\.?|featuring)\s.*$", re.I)
+
+
+def have_key_part(value):
+    """One name or title written the same way on both sides: no case, accents, brackets, "feat." tail or punctuation.
+    static/phone-keys rules in the Tag Queue app (www/logic.js `haveNorm`) must stay identical."""
+    value = unicodedata.normalize("NFKD", str(value or "")).casefold()
+    value = "".join(c for c in value if not unicodedata.category(c).startswith("M"))
+    value = _FEAT.sub("", _BRACKET.sub(" ", value)).replace("&", " and ")
+    return " ".join(re.sub(r"[\W_]+", " ", value).split())
+
+
+def have_key(artist, title):
+    artist = have_key_part(artist)
+    if artist.startswith("the ") and len(artist) > 6:
+        artist = artist[4:]
+    return f"{artist}|{have_key_part(title)}"
 
 
 class PhoneQueue:
@@ -79,6 +101,21 @@ class PhoneQueue:
             except LibraryError as error:
                 log.info("Phone queue: the links could not be read: %s", error)
         return self.status()
+
+    def library_keys(self):
+        """fork v163: what you own, as short keys, so the phone can mark results "Have it" without being online."""
+        library, _ = self.studio._library()
+        songs, albums, live = set(), set(), set()
+        for track in library.tracks.values():
+            if track.get("trashed") or not track.get("title"):
+                continue
+            songs.add(have_key(library.artist_name(track.get("artist_id")), track["title"]))
+            live.add(track.get("album_id"))
+        for album_id, album in library.albums.items():
+            if album.get("name") and album_id in live:  # an album whose songs are all in the trash is not owned
+                albums.add(have_key(library.artist_name(album.get("artist_id")), album["name"]))
+        songs.discard("|"), albums.discard("|")
+        return {"ok": True, "songs": sorted(songs), "albums": sorted(albums)}
 
     def status(self):
         """Each item with how it stands: looking (still on the wishlist), done, reading, review or failed."""
