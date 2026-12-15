@@ -309,7 +309,10 @@ def score_video(entry, artist, title, want_seconds=0):
                 0.85 if same_words(video, artist, title) else 0.0)
     if ratio < (0.75 if in_title else 0.8):  # a title that names the artist may differ a little
         return 0.0
-    return ratio + (1.0 if topic else 0.0) + (0.5 if match.match_key(channel) == match.match_key(artist) else 0.0)
+    score = ratio + (1.0 if topic else 0.0) + (0.5 if match.match_key(channel) == match.match_key(artist) else 0.0)
+    if want_seconds and seconds:  # fork v161: of the results that fit, the one nearest in length wins a close call
+        score += 0.2 * max(0.0, 1.0 - abs(seconds - want_seconds) / max(20, want_seconds * 0.2))
+    return score
 
 
 def title_versions_differ(video, title):
@@ -770,10 +773,14 @@ class YouTube(YtdlpWorker):
                    if e.get("id") and e.get("id") not in skip]
         wanted = plain_title(title)
         tried = 0
+        named = []  # fork v161: results that name their channel are all scored, the nearest in length wins
         for entry in results[:SEARCH_RESULTS]:
             if entry.get("channel") or entry.get("uploader"):  # a result that already names its channel
-                if score_video(entry, artist, title, seconds):
+                score = score_video(entry, artist, title, seconds)
+                if score and not seconds:
                     return entry
+                if score:
+                    named.append((score, entry))
                 continue
             name = str(entry.get("title") or "")
             if is_acappella(name) != is_acappella(title) or sim(plain_title(name), wanted) < 0.8 \
@@ -788,6 +795,8 @@ class YouTube(YtdlpWorker):
             found = music_fit(info, artist, title, seconds)
             if found:
                 return {**found, "id": entry["id"]}
+        if named:
+            return max(named, key=lambda pair: pair[0])[1]
         return None
 
     def find_song(self, artist, title, seconds=0, exclude=(), album=""):
@@ -987,11 +996,11 @@ class YouTube(YtdlpWorker):
             return None
         return {"id": vid, "title": info.get("title") or f"{artist} - {title}", "duration": info.get("duration") or 0}
 
-    def add_song(self, artist, title, album="", exclude=()):
+    def add_song(self, artist, title, album="", exclude=(), seconds=0):
         artist, title = match.clean(artist), match.clean(title)
         if not artist or not title:
             raise YouTubeError("Each song needs an artist and a title.")
-        video = self.find_song(artist, title, exclude=exclude, album=album) or self._spotsaver_search(artist, title)
+        video = self.find_song(artist, title, seconds=seconds, exclude=exclude, album=album) or self._spotsaver_search(artist, title)
         if not video:
             shown = f"{match.main_artist(artist) or artist} {_FEAT_GROUP.sub('', tidy_title(title)).strip() or title}"
             raise YouTubeError(f"query “{shown}” (YouTube Music songs, then YouTube): no official audio")

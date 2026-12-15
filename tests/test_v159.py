@@ -176,3 +176,39 @@ class GalaxyButtonTests(unittest.TestCase):
         source = (Path(__file__).parents[1] / "src" / "tagcast" / "static" / "galaxy.js").read_text(encoding="utf-8")
         self.assertNotIn("data-artist=", source)
         self.assertNotIn("dataset.artist", source)
+
+
+class LengthMatchTests(unittest.TestCase):
+    """fork v161"""
+
+    def entries(self):
+        return [{"id": "long", "title": "Ransom - Song", "channel": "Ransom - Topic", "duration": 330},
+                {"id": "right", "title": "Ransom - Song", "channel": "Ransom - Topic", "duration": 200}]
+
+    def test_the_nearest_length_wins_among_results_that_fit(self):
+        from tagcast.youtube import best_video
+        entries = [{"id": "far", "title": "Ransom - Song", "channel": "Ransom - Topic", "duration": 228},
+                   {"id": "near", "title": "Ransom - Song", "channel": "Ransom - Topic", "duration": 201}]
+        self.assertEqual(best_video(entries, "Ransom", "Song", 200)["id"], "near")
+        self.assertEqual(best_video(entries, "Ransom", "Song", 0)["id"], "far")  # no length known: the old order
+
+    def test_a_video_of_the_wrong_length_is_left_out(self):
+        from tagcast.youtube import best_video
+        self.assertEqual(best_video(self.entries(), "Ransom", "Song", 200)["id"], "right")
+
+    def test_the_song_length_reaches_the_youtube_search(self):
+        from tagcast.youtube import YouTube
+        worker = YouTube.__new__(YouTube)
+        seen = {}
+        worker._music_song = lambda artist, title, seconds=0, skip=(): seen.setdefault("seconds", seconds) and self.entries()[1]
+        worker._submit = lambda items: {"queued": 1}
+        worker._item = lambda *a, **k: {}
+        worker.add_song("Ransom", "Song", "", seconds=200)
+        self.assertEqual(seen["seconds"], 200)
+
+    def test_a_page_song_takes_its_length_only_from_the_same_title(self):
+        pages = PageList(LocalStudio())
+        rows = {"data": [{"artist": {"name": "Ransom"}, "title": "Other Song", "album": {"title": "A"}, "duration": 111},
+                         {"artist": {"name": "Ransom"}, "title": "Song", "album": {"title": "B"}, "duration": 200}]}
+        pages.studio.discography.http = type("H", (), {"json": lambda self, *a, **k: rows})()
+        self.assertEqual(pages._song_facts("Ransom", "Song"), ("A", 200))

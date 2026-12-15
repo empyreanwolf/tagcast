@@ -937,7 +937,7 @@ class Discography:
             self._hold(job)
             title = match.clean(s.get("title"))
             try:
-                source, note = self._song(job["name"], title, match.clean(s.get("album")), ctx)
+                source, note = self._song(job["name"], title, match.clean(s.get("album")), ctx, seconds=int(s.get("duration") or 0))
             except Exception as error:
                 log.exception("Getting %s failed", title)
                 source, note = None, str(error)
@@ -1130,12 +1130,12 @@ class Discography:
             why.append(f"YouTube · {reason}")
         return None
 
-    def _youtube_song(self, name, title, album="", why=None, exclude=()):
+    def _youtube_song(self, name, title, album="", why=None, exclude=(), seconds=0):
         youtube = self._youtube()
         if youtube is None:
             return None
         try:
-            return "YouTube", self._summary(youtube.add_song(name, title, album, exclude=exclude)) + " (lossy, from YouTube)"
+            return "YouTube", self._summary(youtube.add_song(name, title, album, exclude=exclude, seconds=seconds)) + " (lossy, from YouTube)"
         except LibraryError as error:
             log.info("YouTube song skipped: %s", error)
             reason = str(error)
@@ -1441,7 +1441,7 @@ class Discography:
             return None, str(error)
         return None, NOT_FOUND
 
-    def _song(self, name, title, album, ctx, skip_galaxy=False, skip_youtube=False, exclude=()):
+    def _song(self, name, title, album, ctx, skip_galaxy=False, skip_youtube=False, exclude=(), seconds=0):
         tried = []
         if chinese_name(name) and not skip_galaxy:
             # v70: a Chinese artist: Galaxy first, then YouTube.
@@ -1449,11 +1449,11 @@ class Discography:
             if source:
                 return source, note
             galaxy_note = note
-            found = None if skip_youtube else self._youtube_song(name, title, album, tried, exclude)
+            found = None if skip_youtube else self._youtube_song(name, title, album, tried, exclude, seconds)
             if found:
                 return found
         else:
-            found = None if skip_youtube else self._youtube_song(name, title, album, tried, exclude)
+            found = None if skip_youtube else self._youtube_song(name, title, album, tried, exclude, seconds)
             if found:
                 return found
             if skip_galaxy:

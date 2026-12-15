@@ -407,12 +407,20 @@ class PageList:
                         "deezer_id": a.get("id")}
         return None
 
-    def _album_of_song(self, artist, title):
+    def _song_facts(self, artist, title):
+        """(album, seconds) Deezer gives for this song. fork v161: the length is kept only when Deezer's track has this
+        title, so a different song by the same artist never sets it."""
         data = self.studio.discography.http.json(f"{DEEZER}/search", {"q": f'artist:"{_q(artist)}" track:"{_q(title)}"', "limit": 5}) or {}
+        album, seconds = "", 0
         for t in data.get("data") or []:
             if match.match_key((t.get("artist") or {}).get("name")) == match.match_key(artist) and (t.get("album") or {}).get("title"):
-                return match.clean(t["album"]["title"])
-        return ""
+                album = album or match.clean(t["album"]["title"])
+                if not seconds and match.match_key(t.get("title_short") or t.get("title")) == match.match_key(title):
+                    seconds = int(t.get("duration") or 0)
+        return album, seconds
+
+    def _album_of_song(self, artist, title):
+        return self._song_facts(artist, title)[0]
 
     def resolve(self, item):
         """Fix spelling / fill year and cover. Sets item["state"] to "ok" or "unsure"."""
@@ -422,10 +430,10 @@ class PageList:
             # fork v116: a song on a page stays ONE song. It used to be swapped for the whole album Deezer says it is on
             # (Bills Paid -> all of GOD DID). The album is kept only as a hint for the search and the "you have it" check.
             try:
-                item["song_album"] = self._album_of_song(artist, album)
+                item["song_album"], item["song_seconds"] = self._song_facts(artist, album)
             except SourceError as error:
                 log.info("Checking %s - %s failed: %s", artist, album, error)
-                item["song_album"] = ""
+                item["song_album"], item["song_seconds"] = "", 0
             item["state"] = "ok"
             return item
         for a, b in ((artist, album), (album, artist)):  # the second try fixes "Album - Artist"
@@ -587,7 +595,7 @@ class PageList:
             albums, songs = by_artist.setdefault(i["artist"], ([], []))
             origin = f"page {job.get('source') or 'pasted text'} · row “{i['raw']}”"[:300]  # fork v117: shown in the log
             if i.get("song"):  # fork v116: a song row is fetched as that one song, never as its album
-                songs.append({"title": i["album"], "album": i.get("song_album", ""), "preview": "", "duration": 0, "cover": "", "origin": origin})
+                songs.append({"title": i["album"], "album": i.get("song_album", ""), "preview": "", "duration": i.get("song_seconds", 0), "cover": "", "origin": origin})
             else:
                 albums.append({"title": i["album"], "status": "partly" if i["status"] == "partly" else "missing", "deezer_id": i.get("deezer_id"),
                                "origin": origin})
