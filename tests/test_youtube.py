@@ -396,6 +396,7 @@ class V91Tests(unittest.TestCase):
         import tempfile
         studio = self.yt(lambda q, playlists=False: [])
         yt = studio.youtube
+        yt._browser_cookies_work = lambda browser: True
         self.assertEqual(yt._cookie_opts(), {})
         self.assertEqual(yt.save_settings({"cookies_browser": "Firefox"})["cookies_browser"], "firefox")
         self.assertEqual(yt._cookie_opts(), {"cookiesfrombrowser": ("firefox",)})
@@ -450,6 +451,28 @@ class V165CookieFileTests(unittest.TestCase):
         src, path, note = self.run_fix("<html>not cookies</html>")
         self.assertEqual(path, "")
         self.assertIn("Get cookies.txt LOCALLY", note)
+
+
+class V165BrowserCookieTests(unittest.TestCase):
+    def test_a_browser_whose_cookies_cannot_be_read_is_skipped_not_fatal(self):
+        import types, sys
+        from unittest import mock
+        from tagcast.youtube import YouTube
+        yt = YouTube.__new__(YouTube)
+        yt.state, yt.cookie_dirs, yt._browser_check = {"cookies_browser": "chrome"}, [], ("", 0.0, "")
+        calls = []
+
+        def locked(browser, logger=None):
+            calls.append(browser)
+            raise Exception("ERROR: Could not copy Chrome cookie database. See https://github.com/yt-dlp/yt-dlp/issues/7271")
+        with mock.patch("yt_dlp.cookies.extract_cookies_from_browser", locked):
+            self.assertEqual(yt._cookie_opts(), {})
+            self.assertIn("Could not copy Chrome cookie database", yt.cookies_note)
+            yt._cookie_opts()
+        self.assertEqual(calls, ["chrome"])  # remembered, not tried on every video
+        yt._browser_check = ("", 0.0, "")
+        with mock.patch("yt_dlp.cookies.extract_cookies_from_browser", lambda b, logger=None: None):
+            self.assertEqual(yt._cookie_opts(), {"cookiesfrombrowser": ("chrome",)})
 
 
 class V93Tests(unittest.TestCase):

@@ -713,8 +713,31 @@ class YouTube(YtdlpWorker):
                 if usable:
                     return {"cookiefile": usable}
         if browser in COOKIE_BROWSERS:
-            return {"cookiesfrombrowser": (browser,)}
+            if self._browser_cookies_work(browser):
+                return {"cookiesfrombrowser": (browser,)}
+            self.cookies_note = (f"Tagcast could not read {browser.title()}'s cookies ({self._browser_check[2]}), so YouTube is "
+                                 "read signed out. Close the browser, or use a cookies.txt file instead.")
         return {}
+
+    _browser_check = ("", 0.0, "")  # (browser, when, error) - fork v165
+
+    def _browser_cookies_work(self, browser):
+        """Fork v165: yt-dlp cannot copy Chrome's cookie database while Chrome is open, and then every YouTube read
+        failed. Try the browser once (remembered for a few minutes); if it fails, YouTube is read without cookies."""
+        name, when, error = self._browser_check
+        if name == browser and time.time() - when < (60 if error else 600):
+            return not error
+        error = ""
+        try:
+            from yt_dlp.cookies import YDLLogger, extract_cookies_from_browser
+
+            extract_cookies_from_browser(browser, logger=YDLLogger(None))  # no ydl: says nothing
+        except ImportError:
+            pass
+        except Exception as failure:  # a locked database, no such browser, a decryption error
+            error = plain_error(failure)[:120] or "unknown error"
+        self._browser_check = (browser, time.time(), error)
+        return not error
 
     def process(self, job):
         try:
@@ -779,6 +802,7 @@ class YouTube(YtdlpWorker):
             if browser and browser not in COOKIE_BROWSERS:
                 raise YouTubeError("Choose one of: " + ", ".join(COOKIE_BROWSERS) + ".")
             self.state["cookies_browser"] = browser
+            self._browser_check = ("", 0.0, "")
         if "cookies_file" in body:
             file = str(body["cookies_file"] or "").strip().strip('"')
             if file and (len(file) > 500 or not os.path.isfile(file)):
