@@ -409,6 +409,49 @@ class V91Tests(unittest.TestCase):
         self.assertEqual((yt._cookie_opts(), view["cookies_ok"]), ({"cookiefile": f.name}, True))
         self.assertTrue(yt.save_settings({"enabled": False}) and not yt.state["enabled"])
 
+class V165CookieFileTests(unittest.TestCase):
+    """Fork v165: a cookies file in the wrong format is fixed in a copy instead of failing every YouTube read."""
+
+    def run_fix(self, content):
+        import tempfile, pathlib
+        from tagcast.youtube import usable_cookie_file
+        folder = pathlib.Path(tempfile.mkdtemp())
+        src = folder / "www.youtube.com_cookies1.txt"
+        src.write_bytes(content if isinstance(content, bytes) else content.encode("utf-8"))
+        path, note = usable_cookie_file(src, folder / "out")
+        return src, path, note
+
+    def check_loads(self, path):
+        import http.cookiejar
+        jar = http.cookiejar.MozillaCookieJar(path)
+        jar.load(ignore_discard=True, ignore_expires=True)
+        return {c.name: c.value for c in jar}
+
+    def test_a_good_file_is_used_as_it_is(self):
+        src, path, note = self.run_fix("# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t1900000000\tSID\tabc\n")
+        self.assertEqual((path, note), (str(src), ""))
+
+    def test_json_export_is_converted(self):
+        import json
+        data = [{"domain": ".youtube.com", "name": "SID", "value": "abc", "path": "/", "secure": True, "expirationDate": 1900000000.5},
+                {"domain": "www.youtube.com", "name": "PREF", "value": "f6=8", "session": True}]
+        src, path, note = self.run_fix(json.dumps(data))
+        self.assertNotEqual(path, str(src))
+        self.assertIn("fixed copy", note)
+        self.assertEqual(self.check_loads(path), {"SID": "abc", "PREF": "f6=8"})
+
+    def test_bom_crlf_missing_header_and_spaces_are_fixed(self):
+        content = "\ufeff.youtube.com TRUE / TRUE 1900000000 SID abc\r\n.youtube.com\tTRUE\t/\tFALSE\t0\tLOGIN\txyz\r\n"
+        src, path, note = self.run_fix(content)
+        self.assertEqual(self.check_loads(path), {"SID": "abc", "LOGIN": "xyz"})
+        self.assertEqual(src.read_text(encoding="utf-8-sig")[:12], ".youtube.com")  # the original is untouched
+
+    def test_junk_is_skipped_with_a_reason(self):
+        src, path, note = self.run_fix("<html>not cookies</html>")
+        self.assertEqual(path, "")
+        self.assertIn("Get cookies.txt LOCALLY", note)
+
+
 class V93Tests(unittest.TestCase):
     def test_updating_yt_dlp_does_not_reload_it_in_the_running_program(self):
         import sys

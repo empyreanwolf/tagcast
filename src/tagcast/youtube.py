@@ -61,6 +61,82 @@ LONG_SECONDS = 20 * 60   # a video this long is not one song of an album (a full
 ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 
 
+COOKIE_MAGIC = re.compile(r"#( Netscape)? HTTP Cookie File")
+NETSCAPE_HEADER = "# Netscape HTTP Cookie File\n"
+
+
+def _json_cookies(text):
+    """Fork v165: cookies exported as JSON (Cookie-Editor, EditThisCookie) as Netscape lines, or None."""
+    import json
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return None
+    if isinstance(data, dict):
+        data = data.get("cookies")
+    if not isinstance(data, list):
+        return None
+    lines = []
+    for c in data:
+        if not isinstance(c, dict) or not c.get("name") or not c.get("domain"):
+            continue
+        domain = str(c["domain"])
+        expiry = c.get("expirationDate", c.get("expires", 0))
+        try:
+            expiry = max(int(float(expiry or 0)), 0)
+        except (TypeError, ValueError):
+            expiry = 0
+        sub = "TRUE" if domain.startswith(".") else "FALSE"
+        secure = "TRUE" if c.get("secure") else "FALSE"
+        lines.append("\t".join([domain, sub, str(c.get("path") or "/"), secure, str(expiry), str(c["name"]),
+                                str(c.get("value") or "")]))
+    return lines
+
+
+def usable_cookie_file(path, out_dir):
+    """Fork v165: the cookies file for yt-dlp, repaired when it is not in Netscape format.
+
+    Returns ``(path_to_use, note)``. A good file is used as it is. A JSON export, a missing or wrong first
+    line (a BOM, a blank line), Windows line endings or spaces in place of tabs are fixed in a copy saved
+    as ``youtube-cookies.txt`` in Tagcast's settings folder; the original is never changed. A file that
+    cannot be read as cookies gives ``("", reason)`` so YouTube is tried without it instead of failing."""
+    try:
+        raw = Path(path).read_bytes()
+    except OSError as error:
+        return "", f"Could not read the cookies file: {error}"
+    text = raw.decode("utf-8-sig", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
+    first = text.split("\n", 1)[0]
+    if COOKIE_MAGIC.match(first) and not raw.startswith(b"\xef\xbb\xbf") and b"\r" not in raw:
+        if all(len(l.split("\t")) == 7 for l in text.split("\n") if l.strip() and not l.startswith("#")
+               or l.startswith("#HttpOnly_")):
+            return str(path), ""
+    stripped = text.strip()
+    lines = _json_cookies(stripped) if stripped[:1] in "[{" else None
+    if lines is None:
+        lines = []
+        for line in text.split("\n"):
+            if not line.strip() or (line.startswith("#") and not line.startswith("#HttpOnly_")):
+                continue
+            parts = line.split("\t") if line.count("\t") >= 6 else line.split()
+            if len(parts) == 6:  # an empty value
+                parts.append("")
+            if len(parts) < 7:
+                continue
+            lines.append("\t".join(parts[:6] + [" ".join(parts[6:]) if "\t" not in line else "\t".join(parts[6:])]))
+    if not lines:
+        return "", ("The cookies file is not in cookies.txt format and Tagcast could not convert it. "
+                    "Export it again with the \u201cGet cookies.txt LOCALLY\u201d browser extension.")
+    out = Path(out_dir) / "youtube-cookies.txt"
+    try:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        content = NETSCAPE_HEADER + "\n".join(lines) + "\n"
+        if not out.is_file() or out.read_text(encoding="utf-8") != content:
+            out.write_text(content, encoding="utf-8", newline="\n")
+    except OSError as error:
+        return "", f"Could not save the fixed cookies file: {error}"
+    return str(out), f"The cookies file was not in cookies.txt format; Tagcast uses a fixed copy ({len(lines)} cookies)."
+
+
 def plain_error(error):
     """yt-dlp's message without its terminal colour codes or the "ERROR:" prefix (v65)."""
     return re.sub(r"^\s*ERROR:\s*", "", ANSI.sub("", str(error))).strip()
@@ -619,15 +695,23 @@ class YouTube(YtdlpWorker):
                 continue
         return ""
 
+    cookies_note = ""
+
+    def _cookie_out_dir(self):
+        home = getattr(self.studio, "home", None)
+        return Path(home) if home else Path.home() / ".tagcast"
+
     def _cookie_opts(self):
-        """Order: the path set in Settings, then a cookies.txt found by itself (v146), then the browser."""
+        """Order: the path set in Settings, then a cookies.txt found by itself (v146), then the browser.
+        Fork v165: a file in the wrong format is fixed in a copy, or skipped when it cannot be fixed."""
+        self.cookies_note = ""
         file = str(self.state.get("cookies_file") or "")
         browser = str(self.state.get("cookies_browser") or "")
-        if file and os.path.isfile(file):
-            return {"cookiefile": file}
-        auto = self.auto_cookies_file()
-        if auto:
-            return {"cookiefile": auto}
+        for candidate in (file if file and os.path.isfile(file) else "", self.auto_cookies_file()):
+            if candidate:
+                usable, self.cookies_note = usable_cookie_file(candidate, self._cookie_out_dir())
+                if usable:
+                    return {"cookiefile": usable}
         if browser in COOKIE_BROWSERS:
             return {"cookiesfrombrowser": (browser,)}
         return {}
@@ -674,7 +758,7 @@ class YouTube(YtdlpWorker):
         return {"enabled": bool(self.state.get("enabled")), "installed": self.installed(), "version": self.version(),
                 "cookies_browser": str(self.state.get("cookies_browser") or ""),
                 "cookies_file": str(self.state.get("cookies_file") or ""),
-                "cookies_ok": bool(self._cookie_opts()), "cookies_auto": self.auto_cookies_file(), "browsers": list(COOKIE_BROWSERS),
+                "cookies_ok": bool(self._cookie_opts()), "cookies_note": self.cookies_note, "cookies_auto": self.auto_cookies_file(), "browsers": list(COOKIE_BROWSERS),
                 "spotsaver": bool(self.state.get("spotsaver", True)),
                 "split_timing": "youtube" if self.state.get("split_timing") == "youtube" else "tracklist",  # fork v131
                 "updating": self.updating, "update_note": self.update_note}
@@ -699,6 +783,8 @@ class YouTube(YtdlpWorker):
             file = str(body["cookies_file"] or "").strip().strip('"')
             if file and (len(file) > 500 or not os.path.isfile(file)):
                 raise YouTubeError("That cookies file does not exist. Paste the full path of a cookies.txt file.")
+            if file and not usable_cookie_file(file, self._cookie_out_dir())[0]:
+                raise YouTubeError(usable_cookie_file(file, self._cookie_out_dir())[1])
             self.state["cookies_file"] = file
         self.studio._write(STATE_FILE, self.state)
         return self.settings_view()
