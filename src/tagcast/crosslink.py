@@ -170,8 +170,10 @@ def songlink_page(html):
 
 
 def _songlink(url, get=None):
+    # fork v169: a song.link / album.link link is that page itself; anything else is looked up as song.link/<link>
+    page_url = url if _host(url) in SONGLINK_HOSTS else f"https://song.link/{url}"
     try:
-        response = (get or requests.get)(f"https://song.link/{url}", timeout=TIMEOUT, headers={"User-Agent": BROWSER_UA})
+        response = (get or requests.get)(page_url, timeout=TIMEOUT, headers={"User-Agent": BROWSER_UA})
     except requests.RequestException as error:
         raise LinkError(f"song.link could not be read ({error.__class__.__name__})") from None
     final = _host(getattr(response, "url", "") or "https://song.link/")
@@ -195,7 +197,7 @@ def resolve(url, get=None):
         except LinkError as error:
             if "playlist" in str(error):
                 raise
-    page = _songlink(url if host not in SONGLINK_HOSTS else url, get)
+    page = _songlink(url, get)
     deezer_url = page["links"].get("deezer", "")
     if deezer_url:  # Deezer has the ISRC, the length and an album's song list
         try:

@@ -689,7 +689,8 @@ class YouTube(YtdlpWorker):
         data = studio._read(STATE_FILE)
         self.state = data if isinstance(data, dict) else {}
         self.state.setdefault("enabled", True)
-        self._search = search or self._yt_search
+        self._raw_search = search or self._yt_search
+        self._memo = threading.local()  # fork v169: one song lookup asks each query once
         self._fetch_audio = fetch_audio or self._yt_fetch
         # A test with its own search and no details source never reaches the real YouTube.
         self._info = info or (self._yt_info if search is None else (lambda url: {}))
@@ -864,6 +865,25 @@ class YouTube(YtdlpWorker):
 
     # -- searching ---------------------------------------------------------------------------
 
+    def _memo_local(self):
+        memo = getattr(self, "_memo", None)
+        if memo is None:  # a YouTube made without __init__ (tests)
+            memo = self._memo = threading.local()
+        return memo
+
+    def _search(self, query, playlists=False):
+        """The search (yt-dlp, or a test's). Inside one find_song, a query asked twice is answered from memory:
+        the search with Deezer's length and the plain one after it share their results (fork v169)."""
+        memo = getattr(self._memo_local(), "hits", None)
+        key = (query, bool(playlists))
+        if memo is not None and key in memo:
+            return memo[key]
+        raw = getattr(self, "_raw_search", None) or self._yt_search
+        found = raw(query, playlists) if playlists else raw(query)
+        if memo is not None:
+            memo[key] = found
+        return found
+
     def _yt_search(self, query, playlists=False):
         """Flat search results: a list of {id, title, channel, duration, url}."""
         try:
@@ -931,9 +951,9 @@ class YouTube(YtdlpWorker):
         return None
 
     def find_song(self, artist, title, seconds=0, exclude=(), album="", isrc=""):
-        """fork v167: Deezer's entry for the song gives its ISRC and length. YouTube Music is searched for the ISRC
-        first (that exact recording), then by name with the length known, so a live version or remix of another
-        length loses; only if that finds nothing is the plain search (no length) tried, as before."""
+        """fork v167: Deezer's entry for the song gives its ISRC and length. The name search runs with the length
+        known (a live version or remix of another length loses); if that finds nothing, YouTube Music is asked for the
+        ISRC (that exact recording); last, the plain search without a length, as before (v169: in this order)."""
         skip = set(exclude or ())
         known = 0
         if not seconds or not isrc:
@@ -944,16 +964,26 @@ class YouTube(YtdlpWorker):
                 hit = {}
             isrc = isrc or hit.get("isrc") or ""
             known = 0 if seconds else int(hit.get("duration") or 0)
-        if isrc and re.fullmatch(r"[A-Z]{2}[A-Z0-9]{3}\d{7}", isrc):
-            found = self._isrc_song(isrc, artist, title, seconds or known, skip)
-            if found:
-                self._last_entries = [found]
-                return found
-        if known:
-            found = self._find_song(artist, title, known, skip, album)
-            if found:
-                return found
-        return self._find_song(artist, title, seconds, skip, album)
+        local = self._memo_local()
+        outer = getattr(local, "hits", None) is None
+        if outer:
+            local.hits = {}
+        try:
+            # fork v169: the name search with the known length first (it usually finds the song); the ISRC search
+            # (one more YouTube Music read per song) only when that fails; the plain search last, from memory.
+            if known or seconds:
+                found = self._find_song(artist, title, seconds or known, skip, album)
+                if found:
+                    return found
+            if isrc and re.fullmatch(r"[A-Z]{2}[A-Z0-9]{3}\d{7}", isrc):
+                found = self._isrc_song(isrc, artist, title, seconds or known, skip)
+                if found:
+                    self._last_entries = [found]
+                    return found
+            return self._find_song(artist, title, seconds, skip, album) if (known or not seconds) else None
+        finally:
+            if outer:
+                local.hits = None
 
     def _isrc_song(self, isrc, artist, title, seconds, skip):
         """fork v167: YouTube Music's song for this ISRC, if it is this artist's song with this title."""

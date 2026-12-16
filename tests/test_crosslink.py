@@ -130,7 +130,19 @@ class IsrcSearchTests(unittest.TestCase):
             return [video("Coldplay - Yellow (Live in Buenos Aires)", "Coldplay", 400, vid="live")]
         yt = self.studio(search, lambda a, t: {"isrc": "GBAYE0000267", "duration": 266}).youtube
         self.assertEqual(yt.find_song("Coldplay", "Yellow")["id"], "isrc")
-        self.assertIn("GBAYE0000267", queries[0])
+        # v169: the name search (with the known length) runs first; only its miss asks for the ISRC
+        self.assertTrue(any("GBAYE0000267" in q for q in queries))
+        self.assertEqual(len(queries), len(set(queries)), "no query is asked twice in one lookup")
+
+    def test_a_good_name_match_skips_the_isrc_search(self):
+        queries = []
+
+        def search(q, playlists=False):
+            queries.append(q)
+            return [video("Yellow", "Coldplay - Topic", 267, vid="name")]
+        yt = self.studio(search, lambda a, t: {"isrc": "GBAYE0000267", "duration": 266}).youtube
+        self.assertEqual(yt.find_song("Coldplay", "Yellow")["id"], "name")
+        self.assertFalse(any("GBAYE0000267" in q for q in queries))
 
     def test_the_known_length_picks_the_studio_version(self):
         def search(q, playlists=False):

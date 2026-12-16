@@ -61,6 +61,7 @@ class LocalStudio(DownloadsStudio):
         self.download_manager.set_folder(str(self.folder))
         self.get = FakeGet()
         self.bandcamp = Bandcamp(self, get=self.get, fetch=fetch)
+        self.bandcamp.retry_404 = 0  # fork v169: no 5 s pause in tests
         self.bandcamp.track_delay = 0
         self.bandcamp.pace = 0
 

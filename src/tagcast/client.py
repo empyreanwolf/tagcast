@@ -1600,7 +1600,9 @@ class Studio:
         if len(wanted) > MAX_TRASH:
             raise ApiError(f"Move at most {MAX_TRASH} tracks to the trash at once.")
         client = self._require_client()
-        if not self.save_lock.acquire(blocking=False):
+        # fork v169: deletes now queue in the background (v168); one that meets another save waits its turn
+        # (up to a minute) instead of failing with "Another save is still running."
+        if not self.save_lock.acquire(timeout=60):
             raise ApiError("Another save is still running.")
         try:
             fresh, _ = self._current(client)

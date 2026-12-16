@@ -21,7 +21,7 @@ import unicodedata
 from collections import Counter
 from pathlib import Path
 
-INVISIBLE = dict.fromkeys(map(ord, "​‌‍⁠﻿­"), None)
+INVISIBLE = dict.fromkeys(map(ord, "\u200b‌‍⁠﻿­"), None)
 QUOTES = str.maketrans({"’": "'", "‘": "'", "`": "'", "＇": "'"})
 CJK = "㐀-䶿一-鿿豈-﫿぀-ヿ가-힯"
 CJK_RUN = re.compile(f"[{CJK}][{CJK}·・]*")

@@ -222,6 +222,15 @@ def read_tags(path, fmt):
             "cover": apic[0].data if apic else None, "mb_track_id": "", "mb_release_id": ""}
 
 
+def _file_gone(ref):
+    """fork v169: the file is missing although its music folder is there (an unplugged drive is not "gone")."""
+    p = Path(str(ref or ""))
+    if not str(ref or "") or p.is_file():
+        return False
+    near = [a for a in p.parents if a != Path(a.anchor)][:3]
+    return any(a.is_dir() for a in near)
+
+
 class TagClean:
     def __init__(self, studio, http=None):
         self.studio = studio
@@ -282,7 +291,27 @@ class TagClean:
         if changed:
             self._persist()
 
+    _pruned_at = 0.0
+
+    def _drop_missing_files(self, force=False):
+        """fork v169: a downloaded file that is gone (uploaded and removed, moved, deleted) no longer needs tags. Its
+        row was kept for ever, counted in "N songs need a genre", and every apply logged "No such file" for it."""
+        now = time.time()
+        if not force and now - self._pruned_at < 60:
+            return
+        self._pruned_at = now
+        with self.lock:
+            rows = self.state.get("rows") or []
+            keep = [r for r in rows if r.get("scope") != "folder" or not _file_gone(r.get("ref"))]
+            gone = len(rows) - len(keep)
+            if gone:
+                self.state["rows"] = keep
+        if gone:
+            log.info("Tag clean-up: %d rows dropped, their files are gone", gone)
+            self._persist()
+
     def view(self):
+        self._drop_missing_files()
         self._fill_albums()
         with self.lock:
             rows = list(self.state["rows"])
@@ -748,6 +777,7 @@ class TagClean:
                                 f"{row.get('ref', '')}\n{result.get('error', '')}", source="tagclean")
 
     def apply_artists(self, ids):
+        self._drop_missing_files(force=True)
         wanted = set(map(str, ids or []))
         with self.lock:
             rows = [r for r in self.state["rows"] if r["id"] in wanted and r.get("new_artists")]
@@ -764,6 +794,7 @@ class TagClean:
         return {"results": results, **self.view()}
 
     def apply_genre(self, ids):
+        self._drop_missing_files(force=True)
         wanted = set(map(str, ids or []))
         with self.lock:
             rows = [r for r in self.state["rows"] if r["id"] in wanted and r.get("new_genre")]

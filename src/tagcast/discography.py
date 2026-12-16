@@ -42,6 +42,7 @@ LINE_FILE = "search_line.json"   # fork v114: the searches still waiting, kept a
 SEARCH_SOURCES = ("galaxy", "bandcamp", "soulseek", "youtube", "soundcloud", "spotify")
 JOB_GAP = 2.5            # fork v113: seconds between two queued "get" jobs (the page list starts one per artist)
 GALAXY_PAUSE = 600.0   # after GD Studio blocks a request, Galaxy is skipped this long (fork v54)
+GALAXY_DOWN_PAUSE = 300.0  # fork v169: after GD Studio is down (5xx / timeouts after its retries), skip it this long
 
 # fork v103: same word list as static/galaxy.js's galaxyInstrumentalWords - a bonus instrumental,
 # backing-track or karaoke version bundled into an otherwise ordinary album/single. The manual
@@ -1400,11 +1401,28 @@ class Discography:
     def _galaxy_paused():
         return _galaxy_block["until"] > time.time()
 
+    @staticmethod
+    def _galaxy_pause_note():
+        if _galaxy_block.get("why") == "down":
+            return f"{_galaxy_block.get('error') or 'GD Studio is down'} - Galaxy is skipped for a few minutes (fork v169)"
+        return "Galaxy was blocked by GD Studio a moment ago and is paused"
+
+    @staticmethod
+    def _galaxy_down(error):
+        """fork v169: GD Studio gave up after its retries (HTTP 5xx such as 503/521, or timeouts). Every song then
+        waited 1.5-2.5 minutes on the same retries (the log: one "Galaxy unavailable" every ~3 min, one per song).
+        Now Galaxy is skipped for 5 minutes and the songs go straight on to the other sources."""
+        log.warning("Galaxy unavailable: %s", error)
+        if re.search(r"gave up after|HTTP 5\d\d|timed out|Timeout|ConnectionError|Connection", str(error)):
+            _galaxy_block["until"] = max(_galaxy_block["until"], time.time() + GALAXY_DOWN_PAUSE)
+            _galaxy_block["why"] = "down"
+            _galaxy_block["error"] = str(error)
+
     def _galaxy_album(self, name, title, expected=None):
         if "galaxy" in self.skipped:
             return None, "Galaxy is switched off"
         if self._galaxy_paused():
-            return None, "Galaxy was blocked by GD Studio a moment ago and is paused"
+            return None, self._galaxy_pause_note()
         galaxy = self.studio.galaxy
         try:
             for source in self._galaxy_sources():
@@ -1434,10 +1452,11 @@ class Discography:
                 return "Galaxy", self._summary(galaxy.add([best])) + " (found by song title)"
         except GalaxyBlocked as error:
             _galaxy_block["until"] = time.time() + GALAXY_PAUSE
+            _galaxy_block["why"] = "blocked"
             log.warning("Galaxy blocked: %s", error)
             return None, str(error)
         except GalaxyError as error:  # fork v141: a timeout or HTTP 503 is Galaxy being down, not the end of the search
-            log.warning("Galaxy unavailable: %s", error)
+            self._galaxy_down(error)
             return None, str(error)
         return None, NOT_FOUND
 
@@ -1493,7 +1512,7 @@ class Discography:
         if "galaxy" in self.skipped:
             return None, "Galaxy is switched off"
         if self._galaxy_paused():
-            return None, "Galaxy was blocked by GD Studio a moment ago and is paused"
+            return None, self._galaxy_pause_note()
         galaxy = self.studio.galaxy
         try:
             best = None
@@ -1503,10 +1522,11 @@ class Discography:
                     break
         except GalaxyBlocked as error:
             _galaxy_block["until"] = time.time() + GALAXY_PAUSE
+            _galaxy_block["why"] = "blocked"
             log.warning("Galaxy blocked: %s", error)
             return None, str(error)
         except GalaxyError as error:  # fork v141: a timeout or HTTP 503 is Galaxy being down, not the end of the search
-            log.warning("Galaxy unavailable: %s", error)
+            self._galaxy_down(error)
             return None, str(error)
         if not best:
             return None, NOT_FOUND

@@ -340,8 +340,12 @@ class MoreSources(YtdlpWorker):
         """Start reading a long video and planning where each track of ``tracklist`` begins. Returns a job
         right away; ``split_plan(id)`` reports it. ``method``: "tracklist" (track lengths scaled to the video,
         snapped to quiet gaps) or "youtube" (only the video's own times); empty uses the setting."""
-        tracks = video_split.parse_tracklist(tracklist)
-        if len(tracks) < 2:
+        # fork v169: links in the tracklist box are not tracks (the log showed the video's own link pasted there)
+        text = "\n".join(line for line in str(tracklist or "").splitlines() if not re.match(r"\s*https?://\S+\s*$", line))
+        tracks = video_split.parse_tracklist(text)
+        if len(tracks) < 2 and not text.strip():
+            tracks = []  # fork v169: no list pasted: the video's own chapters or description times are the tracklist
+        elif len(tracks) < 2:
             raise MoreError("Paste the tracklist: one track per line, with its length if you have it (1:38).")
         if len(tracks) > 100:
             raise MoreError("That looks like more than 100 tracks - too many to split at once.")
@@ -393,6 +397,12 @@ class MoreSources(YtdlpWorker):
         try:
             info = self._info(plan["url"]) or {}
             chapters, artist, album = self._chapters(plan["url"], info)
+            if not tracks:  # fork v169: nothing pasted; the video's own times are the list
+                if len(chapters) < 2:
+                    raise MoreError("This video has no track times in the player or the description. "
+                                    "Paste the tracklist: one track per line, with its length if you have it (1:38).")
+                tracks = [{"artist": "", "title": c["title"], "length": None, "start": float(c.get("start_time") or 0)}
+                          for c in chapters]
             duration = float(info.get("duration") or 0)
             if duration <= 0:
                 raise MoreError("Couldn't read how long this video is.")

@@ -46,6 +46,7 @@ class LocalStudio(GalaxyStudio):
         super().__init__()
         from tagcast.bandcamp import Bandcamp
         self.bandcamp = Bandcamp(self, get=FakeGet(), fetch=bc_fetch)
+        self.bandcamp.retry_404 = 0  # fork v169
         self.bandcamp.track_delay = 0
         self.bandcamp.pace = 0
         self.bandcamp.ensure_worker = lambda: None  # queueing is what these tests check

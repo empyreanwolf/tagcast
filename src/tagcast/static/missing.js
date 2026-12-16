@@ -111,7 +111,7 @@ async function missingPasteLinks(text) {
 
 // fork v168: music links go at once; any other page (Facebook, a blog) asks first, with one button, so a wrong
 // clipboard never starts a search you didn't see.
-const missingMusicHostRe = /^(?:[\w-]+\.)*(?:youtube\.com|youtu\.be|spotify\.com|soundcloud\.com|audiomack\.com|bandcamp\.com|tidal\.com|deezer\.com|deezer\.page\.link|link\.deezer\.com|qobuz\.com|song\.link|album\.link|odesli\.co|music\.apple\.com|itunes\.apple\.com|music\.amazon\.[a-z.]+)$/i;
+const missingMusicHostRe = /^(?:[\w-]+\.)*(?:youtube\.com|youtu\.be|spotify\.com|spotify\.link|soundcloud\.com|audiomack\.com|bandcamp\.com|tidal\.com|deezer\.com|deezer\.page\.link|link\.deezer\.com|qobuz\.com|song\.link|album\.link|odesli\.co|music\.apple\.com|itunes\.apple\.com|music\.amazon\.[a-z.]+)$/i;
 
 function missingOtherLinks(text) {
   return (String(text).match(/https?:\/\/[^\s<>"]+/gi) || []).filter(url => {

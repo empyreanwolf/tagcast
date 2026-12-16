@@ -17,6 +17,7 @@ function showCharts(tab) {
   showScreen("charts");
   renderCharts();
   if (chartsView.tab === "recommended") { recommendationsLoad(); recommendationsJobsLoad(); }
+  else if (chartsView.tab === "browse") chartsJobsLoad();  // fork v169: Browse is no chart ("Unknown chart." in the log)
   else { chartsLoad(); chartsJobsLoad(); }
 }
 
@@ -116,6 +117,7 @@ function chartsJobsHtml() {
 
 async function chartsLoad() {
   const tab = chartsView.tab;
+  if (!chartsTabs.some(([key]) => key === tab) || tab === "browse" || tab === "recommended") return;  // fork v169
   try {
     const d = await api(`/api/charts/view?chart=${encodeURIComponent(tab)}`);
     chartsView.data[tab] = d;

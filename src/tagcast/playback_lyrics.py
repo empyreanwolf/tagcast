@@ -430,7 +430,6 @@ def lyrics_title(value):
         if not m:
             return s
         candidate = s[:m.start()]
-        tail = m.group(0)
         # Allow if tail ends with a balanced bracket pair that was opened before the feat keyword
         # Count open/close brackets in the full string up to cut point; if closing bracket is unmatched, strip it too
         stripped = candidate.rstrip()

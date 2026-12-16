@@ -83,7 +83,8 @@ class SettingsSync:
         return self.studio.download_manager.pc_name()
 
     def _file(self):
-        return f"{PREFIX}{re.sub(r'[^\w .-]', '_', self.pc())}.json"
+        safe = re.sub(r"[^\w .-]", "_", self.pc())  # fork v169: no backslash inside an f-string (a syntax error on Python 3.11)
+        return f"{PREFIX}{safe}.json"
 
     def snapshot(self):
         s = self.studio

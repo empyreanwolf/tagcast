@@ -574,6 +574,8 @@ function backgroundTrash(album, tracks, noun) {
   toast(`Deleting ${noun} from ${album.name} in the background. Keep going; the chip at the bottom right shows progress.`);
   const send = typeof runQueued === "function" ? runQueued("/api/trash", {tracks}, `Delete ${noun} · ${album.name}`) : api("/api/trash", {tracks});
   send.then(result => {
+    const refused = (result.results || []).filter(r => r.status !== "sent" && r.status !== "saved");  // fork v169
+    if (refused.length) toast(`${refused.length} of ${tracks.length} couldn't be moved to the trash (${refused.map(r => r.label).slice(0, 3).join(", ")}). Reload the library to see them again.`);
     const entry = trashHistoryEntry(album, tracks, result);
     state.history.unshift(entry);
     if (typeof followJob === "function") followJob(result.job, entry);

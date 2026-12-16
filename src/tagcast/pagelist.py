@@ -115,6 +115,12 @@ def html_to_lines(source):
     source = re.sub(r"(?is)<head\b.*?</head>", " ", source)
     source = re.sub(r"(?is)<meta\b[^>]*>|<link\b[^>]*>|<title\b.*?</title>", " ", source)
     source = TAG.sub(lambda m: m.group(0).replace("\n", " ").replace("\r", " "), source)
+    # fork v169: buttons and screen-reader-only text are controls ("Play"), not names; and a span or link styled as
+    # its own line (Tailwind class "block"/"flex"/"grid") is a line on screen - "Title[V2]Album · 1 playsPlay" was
+    # one glued row on unreleased.world.
+    source = re.sub(r"(?is)<button\b[^>]*>.*?</button>", " ", source)
+    source = re.sub(r'(?is)<(span|div|a)\b[^>]*class="[^"]*\bsr-only\b[^"]*"[^>]*>.*?</\1>', " ", source)
+    source = re.sub(r'(?i)<(?:span|a)\b[^>]*class="(?:[^"]*\s)?(?:block|flex|grid|table|list-item)(?:\s[^"]*)?"[^>]*>', "\n", source)
 
     def row(m):
         cells = [clean_text(TAG.sub(" ", c)) for c in re.findall(r"(?is)<t[dh]\b[^>]*>(.*?)</t[dh]>", m.group(1))]
@@ -133,14 +139,30 @@ def html_to_lines(source):
     source = re.sub(r"(?is)<h[1-6]\b[^>]*>(.*?)</h[1-6]>", italic_heading, source)
     source = re.sub(r"(?i)<(?:li|h[1-6])\b[^>]*>", "\n• ", source)
     source = re.sub(r"(?i)</?(?:p|div|br|ul|ol|section|article|table|tr|blockquote|figure|figcaption|dt|dd|li|h[1-6])\b[^>]*>", "\n", source)
-    return [line for line in (clean_text(TAG.sub("", part)) for part in source.split("\n")) if line]
+    lines = [line for line in (_drop_stats(clean_text(TAG.sub("", part))) for part in source.split("\n")) if line]
+    out = []
+    for line in lines:  # fork v169: "<li><span class=block>Title</span>": the bullet stays with its first line
+        if out and out[-1] == "•" and line != "•":
+            out[-1] = f"• {line}"
+        else:
+            out.append(line)
+    return [line for line in out if line != "•"]
+
+
+_STATS = re.compile(r"(?:\s*·\s*(?:[\d.,]+[kKmM]?\s+(?:plays?|views?|listens?|streams?)|(?:Leaked|Added|Released|Uploaded|Updated)\s+[^·]{3,30}))+\s*(?:Play)?$")
+
+
+def _drop_stats(line):
+    """fork v169: " · 1 plays", " · Leaked May 21, 2014" and a glued "Play" button label after a row are page
+    details, not part of a name."""
+    return _STATS.sub("", line).strip() if line else line
 
 
 def clean_text(value):
     value = htmllib.unescape(str(value or ""))
     value = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", value)          # markdown links
     value = re.sub(r"(\*\*|__|\*|`|~~)", "", value)
-    value = value.replace(" ", " ").replace("​", "")
+    value = value.replace(" ", " ").replace("\u200b", "")
     return re.sub(r"\s+", " ", value).strip()
 
 

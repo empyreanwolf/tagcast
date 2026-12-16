@@ -12888,3 +12888,20 @@ test("fork v168: a pasted non-music link asks first; music links still go at onc
   for (let i = 0; i < 3; i++) await settle();
   assert.equal(posts.length, 2, "music links go straight away");
 });
+
+test("fork v169: reopening Charts on the Browse tab never asks for a chart called “browse”", async () => {
+  const p = livePage(); await settle();
+  const asked = [];
+  p.setFetch(async url => { asked.push(url); return {ok: true, json: async () => ({jobs: [], rows: []})}; });
+  p.run('chartsView.tab = "browse"');
+  await p.run('showCharts()');
+  for (let i = 0; i < 3; i++) await settle();
+  assert.equal(asked.filter(u => u.startsWith("/api/charts/view")).length, 0);
+});
+
+test("fork v169: a Downloads tab whose script hasn't loaded yet says Loading instead of crashing", async () => {
+  const p = livePage(); await settle();
+  p.run('globalThis.__tagclean = tagcleanHtml; tagcleanHtml = undefined; downloadsView.tab = "tagclean"');
+  await p.run('showDownloads("tagclean")');
+  assert.match(p.nodes.get("#downloads-content").innerHTML, /Loading…/);
+});

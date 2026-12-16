@@ -210,6 +210,7 @@ class Bandcamp(FileWorker):
     source = "bandcamp"
     track_delay = 3.0
     pace = 1.0  # seconds between Bandcamp page reads
+    retry_404 = 5.0  # fork v169: pause before asking again about an album page Bandcamp says is missing
 
     def __init__(self, studio, get=None, fetch=None):
         self._session = requests.Session()
@@ -234,6 +235,16 @@ class Bandcamp(FileWorker):
             r = _fetch_with_retry(self.get, url)
         except requests.RequestException as error:
             raise BandcampError(f"Bandcamp could not be reached ({error.__class__.__name__}).") from None
+        if r.status_code == 404 and "/album/" in url or r.status_code == 404 and "/track/" in url:
+            # fork v169: Bandcamp answers 404 to a fast run of album reads (the log had 11 of Oddisee's real albums
+            # "not found" in a row, 1 s apart). Wait and ask once more, slower, before saying the page is missing.
+            time.sleep(self.retry_404)
+            with self._page_lock:
+                self._last = time.monotonic()
+            try:
+                r = _fetch_with_retry(self.get, url)
+            except requests.RequestException as error:
+                raise BandcampError(f"Bandcamp could not be reached ({error.__class__.__name__}).") from None
         if r.status_code == 404:
             raise BandcampError(f"Bandcamp has no page at {url}.")
         if r.status_code != 200:

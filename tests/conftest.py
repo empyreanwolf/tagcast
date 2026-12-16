@@ -74,3 +74,12 @@ def pytest_collection_modifyitems(config, items):
     for item in items:
         if item.module.__name__.rsplit(".", 1)[-1] in SLOW_MODULES:
             item.add_marker(pytest.mark.slow)
+
+
+@pytest.fixture(autouse=True)
+def _galaxy_not_paused():
+    """fork v169: a test where GD Studio "is down" pauses Galaxy for 5 minutes; the next test starts fresh."""
+    from tagcast import discography
+    discography._galaxy_block.update(until=0.0, why="", error="")
+    yield
+    discography._galaxy_block.update(until=0.0, why="", error="")

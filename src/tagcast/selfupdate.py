@@ -115,7 +115,6 @@ def restart(root=None, delay=1.5, exit_now=os._exit):
     bat = launcher(root)
     if os.name != "nt" or not bat:
         return False
-    port = os.environ.get("TAGCAST_PORT", "")
     command = f'timeout /t 3 /nobreak >nul & call "{bat}"'
     subprocess.Popen(["cmd", "/c", "start", "Tagcast", "cmd", "/c", command], cwd=str(bat.parent),  # noqa: S603,S607
                      creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0))

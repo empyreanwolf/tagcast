@@ -176,7 +176,12 @@ function renderDownloads() {
   syncDownloadsNav();
   $("#downloads-page")?.classList.toggle("dl-queue-last", DOWNLOADS_SEARCH_TABS.has(view.tab));
   $("#downloads-tabs").innerHTML = downloadsTabsHtml();
-  const body = {youtube: youtubeHtml, galaxy: galaxyHtml, bandcamp: bandcampHtml, soulseek: soulseekHtml, more: moreHtml, discography: discographyHtml, labels: labelsHtml, missing: missingHtml, tagclean: tagcleanHtml, upload: uploaderHtml, check: downloadsCheckHtml, pagelist: pagelistHtml, decide: downloadsDecideHtml, queue: downloadsQueueHtml, settings: downloadsSettingsHtml}[view.tab]();
+  // fork v169: each tab's script loads on its own (defer); a click before one has loaded showed a blank page and a
+  // ReferenceError. The tab now says it is loading and draws itself again a moment later.
+  const tabs = {youtube: "youtubeHtml", galaxy: "galaxyHtml", bandcamp: "bandcampHtml", soulseek: "soulseekHtml", more: "moreHtml", discography: "discographyHtml", labels: "labelsHtml", missing: "missingHtml", tagclean: "tagcleanHtml", upload: "uploaderHtml", check: "downloadsCheckHtml", pagelist: "pagelistHtml", decide: "downloadsDecideHtml", queue: "downloadsQueueHtml", settings: "downloadsSettingsHtml"};
+  const draw = globalThis[tabs[view.tab]];
+  if (typeof draw !== "function") setTimeout(() => { if (state.screen === "downloads") renderDownloads(); }, 300);
+  const body = typeof draw === "function" ? draw() : '<p class="muted" role="status">Loading…</p>';
   $("#downloads-content").innerHTML = downloadsCollapsify(body, downloadsTabs.find(([k]) => k === view.tab)?.[1] || "List");
   // The download manager always sits at the top of the page (v54), whichever tab is open.
   downloadsManagerRender();
