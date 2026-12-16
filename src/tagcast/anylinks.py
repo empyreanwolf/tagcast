@@ -11,7 +11,7 @@ import threading
 import time
 from urllib.parse import parse_qs, urlparse
 
-from . import activity, pasted
+from . import activity, crosslink, pasted
 from .library import LibraryError
 from .moresources import site_of
 
@@ -36,7 +36,7 @@ def kind_of(url):
     host = (urlparse(url).hostname or "").lower()
     if host == "bandcamp.com" or host.endswith(".bandcamp.com"):
         return "bandcamp"
-    return "more" if site_of(url) else "page"
+    return "more" if site_of(url) or crosslink.is_music_link(url) else "page"   # fork v167: Tidal, Apple Music, Deezer…
 
 
 def youtube_mode(url):

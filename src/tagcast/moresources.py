@@ -29,11 +29,28 @@ from urllib.parse import parse_qs, urlparse
 
 import requests
 
-from . import artist_match as match, pasted
-from . import video_split, youtube_topic
-from .galaxy import AUDIO_EXTS, JobFailed, StopRequested, build_path, fold, plain_title, sim, write_tags
+from . import artist_match as match
+from . import crosslink, pasted, video_split, youtube_topic
+from .galaxy import (
+    AUDIO_EXTS,
+    JobFailed,
+    StopRequested,
+    build_path,
+    fold,
+    plain_title,
+    sim,
+    write_tags,
+)
 from .library import LibraryError
-from .youtube import AgeRestricted, DownloadBlocked, FetchTimeout, YtdlpWorker, ffmpeg_path, js_opts, plain_error
+from .youtube import (
+    AgeRestricted,
+    DownloadBlocked,
+    FetchTimeout,
+    YtdlpWorker,
+    ffmpeg_path,
+    js_opts,
+    plain_error,
+)
 
 log = logging.getLogger("tagcast")
 # fork v105: a track line in a "full album" video's description - "[hh:]mm:ss - Title",
@@ -744,10 +761,11 @@ class MoreSources(YtdlpWorker):
 
     def _run_links(self, job, urls, mode):
         for url in urls:
-            site = site_of(url)
+            site = site_of(url) or ("Music link" if crosslink.is_music_link(url) else "")
             try:
                 if not site:
-                    raise MoreError("Only youtube.com, youtu.be, open.spotify.com, soundcloud.com and audiomack.com links work here.")
+                    raise MoreError("Only YouTube, Spotify, SoundCloud, Audiomack, Tidal, Apple Music, Deezer, Amazon Music, "
+                                    "Qobuz and song.link links work here.")
                 with pasted.tag(url):  # fork v157
                     result = self._add_link(url, site, mode)
             except LibraryError as error:
@@ -784,7 +802,53 @@ class MoreSources(YtdlpWorker):
                 + (f" ({album})" if album and len(rows) > 1 else "")
                 + (f", {result['held']} waiting in Needs your decision" if result.get("held") else ""))
 
+    def _add_music_link(self, url):
+        """fork v167: a Tidal, Apple Music, Deezer, Amazon Music, Qobuz or song.link link. Its song, album or
+        playlist is read there (crosslink) and each song is found on YouTube, matched by ISRC where known."""
+        try:
+            info = crosslink.resolve(url)
+        except LibraryError as error:
+            raise MoreError(f"Couldn't read this link: {error}") from None
+        yt = self.studio.youtube
+        via = f" (read via {info['via']})"
+        if info["kind"] == "song":
+            result = yt.add_song(info["artist"], info["title"], album=info.get("album") or "",
+                                 seconds=info.get("duration") or 0, isrc=info.get("isrc") or "")
+            return {"line": url, "ok": True, "queued": result.get("queued", 0), "held": result.get("held", 0),
+                    "note": f"{info['artist']} - {info['title']}: {result.get('queued', 0)} queued" + via
+                    + (f", {result['held']} waiting in Needs your decision" if result.get("held") else "")}
+        tracks = info.get("tracks") or []
+        if info["kind"] == "album":
+            try:  # the official album on YouTube Music first: every song from one release
+                result = yt.add_album(info["artist"], info["title"], expected=len(tracks) or None)
+                return {"line": url, "ok": True, "queued": result.get("queued", 0), "held": result.get("held", 0),
+                        "note": f"{result.get('queued', 0)} queued ({info['title']})" + via
+                        + (f", {result['held']} waiting in Needs your decision" if result.get("held") else "")}
+            except LibraryError as error:
+                if not tracks:
+                    raise MoreError(f"{info['artist']} - {info['title']}: {error}") from None
+        queued = held = 0
+        missed = []
+        album = info["title"] if info["kind"] == "album" else ""
+        for t in tracks:
+            try:
+                result = yt.add_song(t["artist"] or info["artist"], t["title"], album=album, seconds=t.get("duration") or 0,
+                                     isrc=t.get("isrc") or "", album_artist=info["artist"] if album else None,
+                                     number=t.get("number") or 0, total=len(tracks) if album else 1)
+                queued += result.get("queued", 0)
+                held += result.get("held", 0)
+            except LibraryError:
+                missed.append(f"{t['artist']} - {t['title']}")
+        if not queued and not held:
+            raise MoreError(f"None of the {len(tracks)} songs were found on YouTube" + via)
+        return {"line": url, "ok": True, "queued": queued, "held": held,
+                "note": f"{queued} of {len(tracks)} queued" + (f" ({info['title']})" if info["title"] else "") + via
+                + (f", {held} waiting in Needs your decision" if held else "")
+                + (f" · not found: {', '.join(missed[:5])}" + (" …" if len(missed) > 5 else "") if missed else "")}
+
     def _add_link(self, url, site, mode):
+        if site == "Music link":
+            return self._add_music_link(url)
         if site == "Spotify":  # v66: spotDL reads Spotify's tags and finds each song on YouTube Music
             try:
                 rows = self.studio.spotify.songs(url)

@@ -14,16 +14,17 @@ Downloading copyrighted music from YouTube can break YouTube's terms and the law
 import logging
 import os
 import re
-import threading
-import sys
-import subprocess
 import shutil
+import subprocess
+import sys
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import quote
 
 from . import artist_match as match
+from . import crosslink
 from .galaxy import JobCancelled, JobFailed, StopRequested, fold, plain_title, sim
 from .library import LibraryError
 from .source_worker import FileWorker
@@ -107,8 +108,8 @@ def usable_cookie_file(path, out_dir):
     text = raw.decode("utf-8-sig", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
     first = text.split("\n", 1)[0]
     if COOKIE_MAGIC.match(first) and not raw.startswith(b"\xef\xbb\xbf") and b"\r" not in raw:
-        if all(len(l.split("\t")) == 7 for l in text.split("\n") if l.strip() and not l.startswith("#")
-               or l.startswith("#HttpOnly_")):
+        if all(len(row.split("\t")) == 7 for row in text.split("\n") if row.strip() and not row.startswith("#")
+               or row.startswith("#HttpOnly_")):
             return str(path), ""
     stripped = text.strip()
     lines = _json_cookies(stripped) if stripped[:1] in "[{" else None
@@ -666,7 +667,7 @@ class YouTube(YtdlpWorker):
     source = "youtube"
     track_delay = 2.0
 
-    def __init__(self, studio, search=None, fetch_audio=None, info=None):
+    def __init__(self, studio, search=None, fetch_audio=None, info=None, deezer=None):
         data = studio._read(STATE_FILE)
         self.state = data if isinstance(data, dict) else {}
         self.state.setdefault("enabled", True)
@@ -674,6 +675,8 @@ class YouTube(YtdlpWorker):
         self._fetch_audio = fetch_audio or self._yt_fetch
         # A test with its own search and no details source never reaches the real YouTube.
         self._info = info or (self._yt_info if search is None else (lambda url: {}))
+        # fork v167: Deezer's ISRC and length for a song; a test with its own search never asks Deezer.
+        self._deezer = deezer or (crosslink.deezer_song if search is None else (lambda artist, title: None))
         self.on_failed = None  # fork v91: set by Discography: an age-restricted video tries another upload, then other sources
         self.updating = False
         self.update_note = ""
@@ -909,8 +912,50 @@ class YouTube(YtdlpWorker):
             return max(named, key=lambda pair: pair[0])[1]
         return None
 
-    def find_song(self, artist, title, seconds=0, exclude=(), album=""):
+    def find_song(self, artist, title, seconds=0, exclude=(), album="", isrc=""):
+        """fork v167: Deezer's entry for the song gives its ISRC and length. YouTube Music is searched for the ISRC
+        first (that exact recording), then by name with the length known, so a live version or remix of another
+        length loses; only if that finds nothing is the plain search (no length) tried, as before."""
         skip = set(exclude or ())
+        known = 0
+        if not seconds or not isrc:
+            try:
+                hit = self._deezer(artist, title) or {}
+            except Exception as error:  # noqa: BLE001 - Deezer is a hint, never a reason to fail
+                log.info("Deezer hint for %s - %s skipped: %s", artist, title, error)
+                hit = {}
+            isrc = isrc or hit.get("isrc") or ""
+            known = 0 if seconds else int(hit.get("duration") or 0)
+        if isrc and re.fullmatch(r"[A-Z]{2}[A-Z0-9]{3}\d{7}", isrc):
+            found = self._isrc_song(isrc, artist, title, seconds or known, skip)
+            if found:
+                self._last_entries = [found]
+                return found
+        if known:
+            found = self._find_song(artist, title, known, skip, album)
+            if found:
+                return found
+        return self._find_song(artist, title, seconds, skip, album)
+
+    def _isrc_song(self, isrc, artist, title, seconds, skip):
+        """fork v167: YouTube Music's song for this ISRC, if it is this artist's song with this title."""
+        results = [e for e in self._try(f"https://music.youtube.com/search?q={quote(isrc)}#songs")
+                   if e.get("id") and e.get("id") not in skip][:3]
+        for entry in results:
+            if (entry.get("channel") or entry.get("uploader")) and score_video(entry, artist, title, seconds):
+                return entry
+        for entry in results[:1]:
+            try:
+                found = music_fit(self._info(entry.get("url") or f"https://music.youtube.com/watch?v={entry['id']}"),
+                                  artist, title, seconds)
+            except Exception as error:  # noqa: BLE001
+                log.info("YouTube Music details for ISRC %s skipped: %s", isrc, error)
+                continue
+            if found:
+                return {**found, "id": entry["id"]}
+        return None
+
+    def _find_song(self, artist, title, seconds, skip, album=""):
         title = tidy_title(title)
         # Fork v95: search with the main artist and without "(feat. …)"; a long guest list buries the song.
         artist = match.main_artist(artist) or artist
@@ -1106,15 +1151,16 @@ class YouTube(YtdlpWorker):
             return None
         return {"id": vid, "title": info.get("title") or f"{artist} - {title}", "duration": info.get("duration") or 0}
 
-    def add_song(self, artist, title, album="", exclude=(), seconds=0):
+    def add_song(self, artist, title, album="", exclude=(), seconds=0, isrc="", album_artist=None, number=0, total=1):
         artist, title = match.clean(artist), match.clean(title)
         if not artist or not title:
             raise YouTubeError("Each song needs an artist and a title.")
-        video = self.find_song(artist, title, seconds=seconds, exclude=exclude, album=album) or self._spotsaver_search(artist, title)
+        video = self.find_song(artist, title, seconds=seconds, exclude=exclude, album=album, isrc=isrc) or self._spotsaver_search(artist, title)
         if not video:
             shown = f"{match.main_artist(artist) or artist} {_FEAT_GROUP.sub('', tidy_title(title)).strip() or title}"
             raise YouTubeError(f"query “{shown}” (YouTube Music songs, then YouTube): no official audio")
-        return self._submit([self._item(artist, title, match.clean(album), video, query=f"{artist} {title}")])
+        return self._submit([self._item(artist, title, match.clean(album), video, number=number, total=total,
+                                         album_artist=album_artist, query=f"{artist} {title}")])
 
     def add_album(self, artist, album, expected=None):
         found = self.find_album(match.clean(artist), match.clean(album), expected)

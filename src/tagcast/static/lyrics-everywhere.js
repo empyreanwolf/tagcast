@@ -233,7 +233,8 @@ function headerLyricsNode() {
 }
 
 function headerLyricsSource(data) {
-  const sources = {unison: ["Unison", "https://unison.boidu.dev/"], lrclib: ["LRCLIB", "https://lrclib.net/"], gdstudio: ["GD Studio", "https://music.gdstudio.xyz/"]};
+  const sources = {unison: ["Unison", "https://unison.boidu.dev/"], lrclib: ["LRCLIB", "https://lrclib.net/"], gdstudio: ["GD Studio", "https://music.gdstudio.xyz/"],
+    lrcred: ["lrc.red", "https://lrc.red/"], qqmusic: ["QQ Music", "https://y.qq.com/"], kugou: ["Kugou", "https://www.kugou.com/"]};  // fork v167
   const source = sources[data?.source];
   if (!source) return data ? "Saved in iBroadcast" : "";
   const link = `<a href="${source[1]}" target="_blank" rel="noopener noreferrer">Lyrics from ${source[0]} ↗</a>`;
@@ -287,7 +288,7 @@ function renderHeaderLyrics(on, position = playerTrackPosition()) {
 // why a song is "Not stored" and offers "Save now" (which also works when auto-save is switched off).
 async function lyricsAutosave(selection, entry, result, force = false) {
   const view = lyricsEverywhere;
-  if (!selection || !result || !["lrclib", "unison", "gdstudio"].includes(result.source) || !Array.isArray(result.lines)) return;
+  if (!selection || !result || !["lrclib", "unison", "gdstudio", "lrcred", "qqmusic", "kugou"].includes(result.source) || !Array.isArray(result.lines)) return;
   const id = String(selection.track_id), key = `${selection.session}|${id}`;
   view.pending[id] = {selection, entry, result};
   const why = text => { if (view.reasons[id] !== text) { view.reasons[id] = text; view.cardKey = ""; if (typeof renderLyricsEverywhere === "function") renderLyricsEverywhere(); lyricsRefreshLargeSource(); } };
@@ -317,7 +318,7 @@ async function lyricsAutosave(selection, entry, result, force = false) {
     state.history.unshift({created: new Date().toISOString(), status: data.confirmed === false ? "unverified" : "saved", source: "ibroadcast",
       selection: [{name: album?.name || label}],
       changes: [{label, status: data.confirmed === false ? "unverified" : "saved",
-        fields: {lyrics: {before: "", after: `${timed ? "Timed" : "Plain"} lyrics from ${({lrclib: "LRCLIB", unison: "Unison", gdstudio: "GD Studio"})[result.source]} (${lines.length} lines)`}}}]});
+        fields: {lyrics: {before: "", after: `${timed ? "Timed" : "Plain"} lyrics from ${({lrclib: "LRCLIB", unison: "Unison", gdstudio: "GD Studio", lrcred: "lrc.red", qqmusic: "QQ Music", kugou: "Kugou"})[result.source]} (${lines.length} lines)`}}}]});
     rememberHistory();
     if (typeof updateHistoryControls === "function") updateHistoryControls();
     if (typeof refreshAlbumLyricsLabels === "function") refreshAlbumLyricsLabels();

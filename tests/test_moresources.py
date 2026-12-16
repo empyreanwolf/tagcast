@@ -91,7 +91,7 @@ class MoreTests(unittest.TestCase):
         self.assertEqual(done["state"], "done")
         self.assertEqual([(r["line"], r["ok"]) for r in done["results"]],
                          [("https://audiomack.com/a/song/one", True), ("https://example.com/not-a-site", False)])
-        self.assertIn("Only youtube.com", done["results"][1]["note"])
+        self.assertIn("Only YouTube, Spotify", done["results"][1]["note"])
 
     def test_v108_a_finished_job_survives_the_next_one_starting(self):
         studio = self.make(extract=lambda url: [entry("One")])

@@ -84,8 +84,8 @@ function moreLinksHtml() {
   // The results list lives in its own #more-links-results box so a poll tick can refresh just that
   // (moreLinksPoll below) without touching the textarea and losing whatever you're typing into it.
   return `<h3>Paste links</h3>
-    <p class="muted">YouTube, Spotify, SoundCloud or Audiomack links, one per line: a song, an album, a set or a playlist. A playlist downloads every song as one album (album = playlist name, tracks in order). Spotify links get Spotify's own tags and cover (through spotDL).</p>
-    <textarea id="more-lines" class="dl-lines" rows="4" maxlength="20000" aria-label="YouTube, Spotify, SoundCloud or Audiomack links" placeholder="https://www.youtube.com/playlist?list=…">${escapeHtml(v.lines)}</textarea>
+    <p class="muted">YouTube, Spotify, SoundCloud or Audiomack links, one per line: a song, an album, a set or a playlist. A playlist downloads every song as one album (album = playlist name, tracks in order). Spotify links get Spotify's own tags and cover (through spotDL). Tidal, Apple Music, Deezer, Amazon Music, Qobuz and song.link links work too: Tagcast reads which song or album it is and finds it on YouTube.</p>
+    <textarea id="more-lines" class="dl-lines" rows="4" maxlength="20000" aria-label="Music links" placeholder="https://www.youtube.com/playlist?list=…">${escapeHtml(v.lines)}</textarea>
     <div class="dl-actions"><button type="button" class="button primary" data-more="links">⬇ Download links</button></div>
     <div id="more-links-results">${moreLinksResultsHtml()}</div>`;
 }

@@ -34,7 +34,16 @@ MATCH_SECONDS = 8
 UNISON_URL = "https://unison.boidu.dev/lyrics"
 LRCLIB_URL = "https://lrclib.net/api/"
 GDSTUDIO_URL = "https://music-api.gdstudio.xyz/api.php"  # fork v78: Chinese lyrics fallback
-SOURCE_LABELS = {"unison": "Unison", "lrclib": "LRCLIB", "gdstudio": "GD Studio"}
+LRCRED_URL = "https://lrc.red/"                     # fork v167: word-by-word TTML, found by ISRC
+QQ_SEARCH_URL = "https://c.y.qq.com/splcloud/fcgi-bin/smartbox_new.fcg"   # fork v167: Chinese lyrics
+QQ_SONG_URL = "https://c.y.qq.com/v8/fcg-bin/fcg_play_single_song.fcg"
+QQ_LYRIC_URL = "https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg"
+KUGOU_URL = "https://lyrics.kugou.com/"             # fork v167: Chinese lyrics
+SOURCE_LABELS = {"unison": "Unison", "lrclib": "LRCLIB", "gdstudio": "GD Studio", "lrcred": "lrc.red",
+                 "qqmusic": "QQ Music", "kugou": "Kugou"}
+# fork v167: the order Now playing asks, after Unison, when "Other lyrics sources" is on. Idea from Mornye.
+FALLBACKS = ["lrcred", "lrclib", "qqmusic", "kugou", "gdstudio"]
+NOT_JSON = {"gdstudio", "qqmusic"}   # these answer JSON with another Content-Type
 
 
 def lyric_time(value):
@@ -160,7 +169,7 @@ def parse_lrc(value, duration, source="unison"):
     return _finish(lines, duration, source)
 
 
-def parse_ttml(value, duration):
+def parse_ttml(value, duration, source="unison"):
     # Reject DTDs/entities before the standard XML parser can expand them.
     if re.search(r"<!\s*(?:DOCTYPE|ENTITY)", value, re.I):
         raise SourceError("Unison returned unsupported XML declarations.")
@@ -277,7 +286,7 @@ def parse_ttml(value, duration):
             visit(child, start, depth + 1)
 
     visit(root)
-    return _finish(lines, duration)
+    return _finish(lines, duration, source)
 
 
 def _pause_lyrics(delay, check_current):
@@ -303,7 +312,7 @@ class _ProviderReader:
         self.source, self.check_current, self.policy = source, check_current, policy
         self.deadline, self.previous, self.retry_until = time.monotonic() + 12, 0, 0
 
-    def read(self, session, url, params):
+    def read(self, session, url, params, text=False):
         label = SOURCE_LABELS.get(self.source, "Unison")
         for attempt in range(2):
             self.check_current()
@@ -340,7 +349,7 @@ class _ProviderReader:
                         # Exit/close the response context before waiting and retrying.
                         continue
                     raise error
-                if self.source != "gdstudio" and response.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() != "application/json":
+                if not text and self.source not in NOT_JSON and response.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() != "application/json":
                     raise SourceError(f"{label} returned an invalid response.")
                 chunks, size = [], 0
                 for chunk in response.iter_content(16384):
@@ -350,6 +359,8 @@ class _ProviderReader:
                         raise SourceError(f"{label} returned too much data or took too long.")
                     chunks.append(chunk)
                 self.check_current()
+                if text:
+                    return b"".join(chunks).decode("utf-8-sig", errors="replace")
                 data = json.loads(b"".join(chunks))
                 if not isinstance(data, (dict, list)):
                     raise SourceError(f"{label} returned an invalid response.")
@@ -741,7 +752,7 @@ def fetch_lrclib_display(track, album, check_current, policy=None, *, plain_text
     return _finish([], track["length"], "lrclib")
 
 
-_CREDIT_LINE = re.compile(r"^\s*(?:作词|作詞|作曲|编曲|編曲|制作人|製作人|制作|製作|监制|監製|词|詞|曲|演唱|吉他|贝斯|貝斯|鼓|钢琴|鋼琴|弦乐|弦樂|二胡|和声|和聲|合声|合聲|录音师|錄音師|录音|錄音|混音师|混音師|混音|母带|母帶|企划|企劃|策划|出品|发行|發行|OP|SP|ISRC|Lyrics?|Words?|Music|Composer|Arranger|Producer|Mix(?:ed)?|Master(?:ed)?|Recorded)[^:：\]\n]{0,14}\s*[:：]", re.I)
+_CREDIT_LINE = re.compile(r"^\s*(?:作词|作詞|作曲|编曲|編曲|制作人|製作人|制作|製作|监制|監製|词|詞|曲|演唱|吉他|贝斯|貝斯|鼓|钢琴|鋼琴|弦乐|弦樂|二胡|和声|和聲|合声|合聲|录音师|錄音師|录音|錄音|混音师|混音師|混音|母带|母帶|企划|企劃|策划|出品|发行|發行|OP|SP|ISRC|Lyrics?|Words?|Music|Composer|Arranger|Producer|Produced|Written|Composed|Arranged|Mix(?:ed)?|Master(?:ed)?|Recorded)[^:：\]\n]{0,14}\s*[:：]", re.I)
 
 
 def gdstudio_clean_lrc(value):
@@ -849,6 +860,174 @@ def fetch_gdstudio_lyrics(track, album, check_current=lambda: None, policy=None)
     return _finish([], track["length"], "gdstudio")
 
 
+# -- fork v167: more lyrics sources (lrc.red, QQ Music, Kugou), from the list Mornye uses ---------------
+
+def _name_match(name, artists, track):
+    """The same song title and one of the same artists (simplified/traditional Chinese count as the same)."""
+    if not isinstance(name, str) or not isinstance(artists, str):
+        return False
+    wanted = lyrics_title(lyrics_strip_artist(track["title"], track["artist"]))
+    found = lyrics_title(lyrics_strip_artist(name, artists))
+    if not _lyrics_loose(found) or (_lyrics_loose(found) != _lyrics_loose(wanted)
+                                    and _lyrics_loose(simplified(found)) != _lyrics_loose(simplified(wanted))):
+        return False
+    return _lyrics_artists(simplified(artists), simplified(track["artist"])) or _lyrics_artists(artists, track["artist"])
+
+
+def _primary_artist(artist):
+    return re.split(r"\s*[,;&/×·、，]\s*|\s+(?:and|x|feat\.?|ft\.?|featuring|with)\s+", artist, maxsplit=1, flags=re.I)[0].strip()
+
+
+def _length_fits(found, track, slack=MATCH_SECONDS):
+    return not track["length"] or not found or abs(found - track["length"]) <= slack
+
+
+def _reaches_the_end(result, track):
+    starts = [line["start"] for line in result["lines"] if line["start"] is not None]
+    return not (track["length"] > 0 and starts and max(starts) < track["length"] * .4)
+
+
+def _session(headers=None):
+    session = requests.Session()
+    session.trust_env = False
+    session.headers.update({"User-Agent": USER_AGENT, "Accept": "application/json", **(headers or {})})
+    return session
+
+
+def fetch_lrcred(track, album, check_current=lambda: None, policy=None):
+    """Word-by-word lyrics (TTML) from lrc.red. Its search lists each recording with its ISRC and length; the one
+    with this title and artist nearest in length is read."""
+    reader = _ProviderReader("lrcred", check_current, policy)
+    title = lyrics_title(lyrics_strip_artist(track["title"], track["artist"])) or track["title"]
+    try:
+        with _session() as session:
+            found = reader.read(session, LRCRED_URL + "search.json", {"q": f"{title} {_primary_artist(track['artist'])}".strip()})
+            hits = [h for h in (found or {}).get("hits") or [] if isinstance(h, dict)
+                    and re.fullmatch(r"[A-Z]{2}[A-Z0-9]{3}\d{7}", str(h.get("isrc") or ""))
+                    and _name_match(h.get("title"), str(h.get("artist") or ""), track)
+                    and _length_fits(h.get("duration") if type(h.get("duration")) in (int, float) else 0, track, 3)]
+            if track["length"]:
+                hits.sort(key=lambda h: abs((h.get("duration") or 0) - track["length"]))
+            for hit in hits[:2]:
+                check_current()
+                value = reader.read(session, f"{LRCRED_URL}s/{hit['isrc']}.ttml", None, text=True)
+                if not value or len(value) > MAX_RESPONSE or "\x00" in value:
+                    continue
+                # lrc.red writes plain seconds (begin="33.522"); TTML's clock needs a unit.
+                value = re.sub(r'\b(begin|end|dur)="(\d{1,6}(?:\.\d{1,6})?)"', r'\1="\2s"', value)
+                try:
+                    result = parse_ttml(value, track["length"], "lrcred")
+                except SourceError:
+                    continue
+                if result["status"] == "ready":
+                    return result
+    except LibraryError:
+        raise
+    except (requests.RequestException, ValueError):
+        raise SourceError("lrc.red could not be read. Try again later.") from None
+    return _finish([], track["length"], "lrcred")
+
+
+def _decoded(value):
+    import base64
+    value = str(value or "").strip()
+    if value.startswith("["):
+        return value
+    try:
+        return base64.b64decode(value + "=" * (-len(value) % 4)).decode("utf-8-sig", errors="replace")
+    except ValueError:
+        return ""
+
+
+def _chinese_clean(text, track):
+    """QQ Music and Kugou open with a "Title - Artist" line and the credits (词：…, 编曲：…): drop them."""
+    rows = text.splitlines()
+
+    def bare(row):
+        return re.sub(r"^(?:\[[^\]]*\])+", "", row).strip()
+    title = _lyrics_loose(simplified(lyrics_title(track["title"])))
+    for i, row in enumerate(rows[:20]):
+        words = bare(row)
+        if not words or _CREDIT_LINE.match(words) or (i < 10 and " - " in words and title
+                                                        and title in _lyrics_loose(simplified(words))):
+            rows[i] = re.sub(r"^((?:\[[^\]]*\])+).*$", r"\1", row) if re.match(r"^\[\d", row) else ""
+    return gdstudio_clean_lrc("\n".join(rows))
+
+
+def _chinese_result(text, track, source):
+    if not text.strip() or len(text) > MAX_TEXT or "\x00" in text:
+        return None
+    try:
+        result = parse_lrc(_chinese_clean(text.replace("\r\n", "\n"), track), track["length"], source)
+    except SourceError:
+        return None
+    return result if result["status"] == "ready" and _reaches_the_end(result, track) else None
+
+
+def fetch_qqmusic(track, album, check_current=lambda: None, policy=None):
+    """QQ Music's lyrics: its search, then each close match's length, then the lyric."""
+    reader = _ProviderReader("qqmusic", check_current, policy)
+    title = lyrics_title(lyrics_strip_artist(track["title"], track["artist"])) or track["title"]
+    try:
+        with _session({"Referer": "https://y.qq.com/"}) as session:
+            found = reader.read(session, QQ_SEARCH_URL, {"format": "json", "key": f"{title} {_primary_artist(track['artist'])}".strip()})
+            songs = (((found or {}).get("data") or {}).get("song") or {}).get("itemlist") or []
+            songs = [s for s in songs if isinstance(s, dict) and re.fullmatch(r"\w{6,20}", str(s.get("mid") or ""))
+                     and re.fullmatch(r"\d{1,12}", str(s.get("id") or ""))
+                     and _name_match(s.get("name"), str(s.get("singer") or "").replace("/", ", "), track)]
+            for song in songs[:3]:
+                check_current()
+                if track["length"]:
+                    detail = reader.read(session, QQ_SONG_URL, {"format": "json", "songmid": song["mid"]})
+                    rows = (detail or {}).get("data") or []
+                    length = rows[0].get("interval") if rows and isinstance(rows[0], dict) else 0
+                    if not _length_fits(length if type(length) in (int, float) else 0, track):
+                        continue
+                data = reader.read(session, QQ_LYRIC_URL, {"format": "json", "inCharset": "utf8", "outCharset": "utf-8",
+                                                           "notice": "0", "platform": "yqq.json", "needNewCode": "0",
+                                                           "songmid": song["mid"], "songid": song["id"]})
+                if not isinstance(data, dict) or data.get("code") != 0:
+                    continue
+                result = _chinese_result(_decoded(data.get("lyric")), track, "qqmusic")
+                if result:
+                    return result
+    except LibraryError:
+        raise
+    except (requests.RequestException, ValueError):
+        raise SourceError("QQ Music could not be read. Try again later.") from None
+    return _finish([], track["length"], "qqmusic")
+
+
+def fetch_kugou(track, album, check_current=lambda: None, policy=None):
+    """Kugou's lyrics: its search already filters by length; the candidate must name this song and artist."""
+    reader = _ProviderReader("kugou", check_current, policy)
+    title = lyrics_title(lyrics_strip_artist(track["title"], track["artist"])) or track["title"]
+    params = {"ver": "1", "man": "yes", "client": "pc", "keyword": f"{_primary_artist(track['artist'])} - {title}", "hash": ""}
+    if track["length"]:
+        params["duration"] = str(int(track["length"] * 1000))
+    try:
+        with _session() as session:
+            found = reader.read(session, KUGOU_URL + "search", params)
+            rows = [c for c in (found or {}).get("candidates") or [] if isinstance(c, dict)
+                    and re.fullmatch(r"\d{1,20}", str(c.get("id") or "")) and re.fullmatch(r"[0-9A-Fa-f]{8,64}", str(c.get("accesskey") or ""))
+                    and _name_match(c.get("song"), str(c.get("singer") or ""), track)
+                    and _length_fits((c.get("duration") or 0) / 1000 if type(c.get("duration")) in (int, float) else 0, track)]
+            for row in rows[:2]:
+                check_current()
+                data = reader.read(session, KUGOU_URL + "download", {"ver": "1", "client": "pc", "id": row["id"],
+                                                                     "accesskey": row["accesskey"], "fmt": "lrc", "charset": "utf8"})
+                if not isinstance(data, dict) or data.get("status") != 200:
+                    continue
+                result = _chinese_result(_decoded(data.get("content")), track, "kugou")
+                if result:
+                    return result
+    except LibraryError:
+        raise
+    except (requests.RequestException, ValueError):
+        raise SourceError("Kugou could not be read. Try again later.") from None
+    return _finish([], track["length"], "kugou")
+
+
 class PlaybackLyrics:
     """Bounded RAM results, newest-selection wins; network work never holds a lock."""
 
@@ -859,8 +1038,8 @@ class PlaybackLyrics:
         self.context = None
         self.revision = 0
         self.active = None
-        self.backoff = {"unison": 0, "lrclib": 0, "gdstudio": 0}
-        self.spacing = {"unison": 0, "lrclib": 0, "gdstudio": 0}
+        self.backoff = {source: 0 for source in SOURCE_LABELS}
+        self.spacing = {source: 0 for source in SOURCE_LABELS}
 
     def defer(self, source, delay):
         with self.lock:
@@ -951,7 +1130,7 @@ class PlaybackLyrics:
 
         try:
             result, unavailable = _finish([], track["length"]), []
-            for source in (["unison", "lrclib", "gdstudio"] if fallback else ["unison"]):
+            for source in (["unison"] + FALLBACKS if fallback else ["unison"]):
                 check_current(source)
                 with self.lock:
                     blocked = time.monotonic() < self.backoff[source]
@@ -961,7 +1140,8 @@ class PlaybackLyrics:
                 try:
                     def current(source=source):
                         check_current(source)
-                    fetch = {"unison": fetch_unison, "lrclib": fetch_lrclib_display, "gdstudio": fetch_gdstudio_lyrics}[source]
+                    fetch = {"unison": fetch_unison, "lrclib": fetch_lrclib_display, "gdstudio": fetch_gdstudio_lyrics,
+                             "lrcred": fetch_lrcred, "qqmusic": fetch_qqmusic, "kugou": fetch_kugou}[source]
                     result = fetch(track, selection[4][-1], current, self)
                     check_current(source)
                     if result["status"] in ("ready", "instrumental"):

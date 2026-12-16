@@ -612,7 +612,7 @@ class LyricsJob:
         source = body.get("source")
         lines = body.get("lines")
         timed = body.get("timed") is not False  # fork v92: plain lyrics (no timing) are saved too
-        if not track_id.isdigit() or source not in ("lrclib", "unison", "gdstudio") or not isinstance(lines, list) or not 2 <= len(lines) <= 2000:
+        if not track_id.isdigit() or source not in ("lrclib", "unison", "gdstudio", "lrcred", "qqmusic", "kugou") or not isinstance(lines, list) or not 2 <= len(lines) <= 2000:
             raise LibraryError("These lyrics cannot be saved.")
         rows = []
         for line in lines:
@@ -635,7 +635,7 @@ class LyricsJob:
             raise LibraryError("These lyrics are longer than the song.")
         text = lrc_from_lines({"timed": True, "lines": sorted(rows, key=lambda row: row["start"])} if timed else {"timed": False, "lines": rows})
         status, note = self._write(client, library, number(track_id), track, text, interruptible=False)
-        label = {"lrclib": "LRCLIB", "unison": "Unison", "gdstudio": "GD Studio"}[source]
+        label = {"lrclib": "LRCLIB", "unison": "Unison", "gdstudio": "GD Studio", "lrcred": "lrc.red", "qqmusic": "QQ Music", "kugou": "Kugou"}[source]
         with self.lock:
             state = self._state(str(user))
             if status in ("saved", "has"):
