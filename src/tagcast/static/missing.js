@@ -3,7 +3,7 @@
 // "Missing" on the Downloads page (fork v16+): New releases of the artists you follow,
 // albums in your library that are only partly there, and the wishlist of things no source had.
 // "Get the missing" sends each artist's albums through Galaxy → Bandcamp → Soulseek.
-const missingView = {complete: null, completeQuery: "", completeOpen: new Map(), wishlist: null, wishKind: "album", search: {q: "", data: null, busy: false}, settingsOpen: false, sub: "wishlist", releases: null, picked: new Set(), jobs: [], timer: null, jobTimer: null, links: null, linksAt: 0, linkTimer: null};
+const missingView = {complete: null, completeQuery: "", completeOpen: new Map(), wishlist: null, wishKind: "album", search: {q: "", data: null, busy: false}, settingsOpen: false, sub: "wishlist", releases: null, picked: new Set(), jobs: [], timer: null, jobTimer: null, links: null, linksAt: 0, linkTimer: null, pendingLinks: ""};
 const missingSubs = [["releases", "New releases"], ["complete", "Complete my albums"], ["wishlist", "Wishlist"]];
 
 function missingHtml() {
@@ -109,18 +109,52 @@ async function missingPasteLinks(text) {
   }
 }
 
+// fork v168: music links go at once; any other page (Facebook, a blog) asks first, with one button, so a wrong
+// clipboard never starts a search you didn't see.
+const missingMusicHostRe = /^(?:[\w-]+\.)*(?:youtube\.com|youtu\.be|spotify\.com|soundcloud\.com|audiomack\.com|bandcamp\.com|tidal\.com|deezer\.com|deezer\.page\.link|link\.deezer\.com|qobuz\.com|song\.link|album\.link|odesli\.co|music\.apple\.com|itunes\.apple\.com|music\.amazon\.[a-z.]+)$/i;
+
+function missingOtherLinks(text) {
+  return (String(text).match(/https?:\/\/[^\s<>"]+/gi) || []).filter(url => {
+    try { return !missingMusicHostRe.test(new URL(url).hostname); } catch { return true; }
+  });
+}
+
+function missingSendLinks(text) {
+  const others = missingOtherLinks(text);
+  if (!others.length) { missingPasteLinks(text); return; }
+  missingView.pendingLinks = text;
+  const box = $("#missing-search");
+  if (box) box.value = "";
+  const shown = others.slice(0, 3).map(u => `<code>${escapeHtml(u.length > 90 ? u.slice(0, 90) + "…" : u)}</code>`).join("<br>");
+  if ($("#missing-search-results")) $("#missing-search-results").innerHTML = `<div class="warn-box" role="status">
+    <p>${others.length === 1 ? "This isn't a music link" : `${others.length} of these aren't music links`}:<br>${shown}${others.length > 3 ? "<br>…" : ""}</p>
+    <p class="muted">Tagcast can read the page for song and album names and look for them.</p>
+    <button type="button" class="button small primary" data-missing-read-page>Read ${others.length === 1 ? "this page" : "these pages"}</button>
+    <button type="button" class="button small" data-missing-read-cancel>Cancel</button></div>`;
+}
+
+document.addEventListener("click", event => {
+  if (event.target.closest("[data-missing-read-page]") && missingView.pendingLinks) {
+    const text = missingView.pendingLinks; missingView.pendingLinks = "";
+    missingPasteLinks(text);
+  } else if (event.target.closest("[data-missing-read-cancel]")) {
+    missingView.pendingLinks = "";
+    if ($("#missing-search-results")) $("#missing-search-results").innerHTML = '<p class="muted" role="status">Nothing was sent.</p>';
+  }
+});
+
 document.addEventListener("paste", event => {
   if (event.target.id !== "missing-search") return;
   const text = event.clipboardData?.getData("text") || "";
   if (!missingLinkRe.test(text)) return;
   event.preventDefault();   // a one-line box would glue the lines together; the clipboard keeps them apart
-  missingPasteLinks(text);
+  missingSendLinks(text);
 });
 
 document.addEventListener("keydown", event => {
   if (event.target.id === "missing-search" && event.key === "Enter" && missingLinkRe.test(event.target.value)) {
     event.preventDefault();
-    missingPasteLinks(event.target.value);
+    missingSendLinks(event.target.value);
   }
 });
 

@@ -9798,7 +9798,7 @@ test("a queued task that is still waiting is followed until it finishes, and sho
   assert.deepEqual(calls[0], ["/api/queue", {path: "/api/artwork", body: {target: "album", id: "1", label: "X"}, label: "Change cover: X"}]);
   p.flushTimers(0); await settle();
   assert.equal(p.nodes.get("#tasks").hidden, false);
-  assert.match(p.nodes.get("#tasks-pill").textContent, /Saving 1 change/);
+  assert.match(p.nodes.get("#tasks-pill").textContent, /Working in the background: 1 change/);
   state = "done";
   p.flushTimers(800); await settle();
   await running;
@@ -9838,7 +9838,7 @@ test("a congested queue says so once, turns the indicator amber and lists what i
   p.flushTimers(0); await settle();
   assert.match(p.nodes.get("#toast").textContent, /8 changes are waiting[^]*keep using Tagcast/);
   assert.equal(p.nodes.get("#tasks-pill").dataset.state, "busy");
-  assert.match(p.nodes.get("#tasks-pill").textContent, /Saving 8 changes · 7 waiting/);
+  assert.match(p.nodes.get("#tasks-pill").textContent, /Working in the background: 8 changes · 7 waiting/);
   await p.click({"#tasks-pill": {}});
   const panel = p.nodes.get("#tasks-panel");
   assert.equal(panel.hidden, false);
@@ -12742,10 +12742,9 @@ test('fork v153: every album track has a Delete button that reviews just that tr
   assert.equal((html.match(/data-row-trash=/g) || []).length, ids.length);
   p.run('checking = 1');   // the check of an earlier delete must not block the next one
   await p.click({"[data-row-trash]": {dataset: {rowTrash: ids[1]}}});
-  assert.equal(p.nodes.get("#trash-review").open, true);
-  assert.match(p.nodes.get("#trash-content").innerHTML, /Move 1 track to the trash/);
-  assert.equal(posts.length, 0, "nothing is sent before you confirm");
-  await p.click({"#trash-confirm": {}});
+  // fork v168: no dialog; the track leaves the page at once and the trash runs in the background
+  assert.notEqual(p.nodes.get("#trash-review").open, true);
+  assert.equal(p.run('state.details.get("5").tracks.length'), ids.length - 1);
   for (let i = 0; i < 4; i++) await settle();
   assert.deepEqual(posts[0].tracks.map(t => t.id), [ids[1]]);
   assert.equal(p.run('state.details.get("5").tracks.length'), ids.length - 1);
@@ -12769,24 +12768,53 @@ function duplicatedAlbumPage(number) {
   return p;
 }
 
-test('fork v154: clicking "Duplicated" ticks the extra copies, ready for Review', async () => {
+test('fork v168: Delete duplicates keeps one copy per song and runs in the background, without a dialog', async () => {
   const p = duplicatedAlbumPage(); await settle();
+  const posts = [];
+  p.setFetch(async (url, options) => {
+    if (url === "/api/trash") {
+      const body = JSON.parse(options.body); posts.push(body);
+      return {ok: true, json: async () => ({job: "job-1", results: body.tracks.map(t => ({kind: "track", id: t.id, label: t.title, fields: ["trash"], status: "sent"}))})};
+    }
+    return {ok: true, json: async () => ({state: "checking"})};
+  });
   await p.run('openAlbum("5")');
-  assert.match(p.nodes.get("#album-page").innerHTML, /<button[^>]*data-select-extra[^>]*>Duplicated<\/button>/);
-  p.run('checking = 1');
-  await p.click({"[data-select-extra]": {}});
-  assert.deepEqual(p.json("[...albumView.trash]"), ["599"], "the first copy stays");
-  assert.match(p.nodes.get("#album-page").innerHTML, /1 of 12 tracks selected/);
-  assert.equal(p.nodes.get("#trash-review").open, undefined, "nothing is sent or reviewed yet");
-  assert.doesNotMatch(p.nodes.get("#album-page").innerHTML, /data-select-extra/);
+  const html = p.nodes.get("#album-page").innerHTML;
+  assert.match(html, /data-dupe-delete[^>]*>[\s\S]*Delete duplicates \(1\)/);
+  assert.match(html, /will delete/);
+  await p.click({"[data-dupe-delete]": {}});
+  assert.notEqual(p.nodes.get("#trash-review").open, true, "no dialog");
+  for (let i = 0; i < 4; i++) await settle();
+  assert.equal(posts.length, 1);
+  assert.equal(posts[0].tracks.length, 1);
+  assert.equal(p.run('state.details.get("5").tracks.length'), 11);
+  assert.doesNotMatch(p.nodes.get("#album-page").innerHTML, /data-dupe-delete/);
 });
 
-test('fork v154: same title on another track number ticks nothing and says why', async () => {
-  const p = duplicatedAlbumPage(99); await settle();
+test('fork v168: the copy with more plays stays; "Keep this one" and "Keep all copies" change the plan', async () => {
+  const p = duplicatedAlbumPage(); await settle();
+  p.run('state.details.get("5").tracks.find(t => t.id === 599).plays = 9');
   await p.run('openAlbum("5")');
-  await p.click({"[data-select-extra]": {}});
-  assert.deepEqual(p.json("[...albumView.trash]"), []);
-  assert.match(p.nodes.get("#toast").textContent, /different track numbers/);
+  const first = p.run('String(state.details.get("5").tracks[2].id)');
+  assert.deepEqual(p.json('dupePlan(albumDiscs()).remove'), [first], "the played copy (599) stays");
+  const key = p.run('dupePlan(albumDiscs()).groups[0].key');
+  await p.click({"[data-dupe-keep]": {dataset: {dupeKeep: first, dupeKey: key}}});
+  assert.deepEqual(p.json('dupePlan(albumDiscs()).remove'), ["599"]);
+  await p.click({"[data-dupe-skip]": {dataset: {dupeSkip: key}}});
+  assert.deepEqual(p.json('dupePlan(albumDiscs()).remove'), []);
+  assert.doesNotMatch(p.nodes.get("#album-page").innerHTML, /data-dupe-delete/);
+});
+
+test('fork v168: "Featuring X" titles count as the same song; other lengths are left alone', async () => {
+  const p = page(); await settle();
+  p.run(`useLocal([{id: 91, name: "Evil Jeanius", artist: "BSBD", year: 2008, disc: 1, tracks: [
+    {id: 1, track: 2, title: "Ahead of the Game", length: 246}, {id: 2, track: 2, title: "Ahead Of The Game Featuring Blacastan", length: 246},
+    {id: 3, track: 4, title: "Threats (feat. Chen Lo)", length: 247}, {id: 4, track: 4, title: "Threats", length: 247},
+    {id: 5, track: 5, title: "Away", length: 200}, {id: 6, track: 5, title: "Away", length: 260}]}], "live"); render()`);
+  assert.deepEqual(p.json('state.albums[0].duplicates'), 3);
+  await p.run('openAlbum("91")');
+  assert.equal(p.json('dupePlan(albumDiscs()).remove.length'), 2, "the two Away copies differ by a minute: not touched");
+  assert.match(p.nodes.get("#album-page").innerHTML, /another version\? Left alone/);
 });
 
 test("v155: no look makes a dialog the containing block of its fixed dropdowns", () => {
@@ -12841,4 +12869,22 @@ test("fork v159: Found via lets you choose the playlist, open it, and keeps the 
   await p.run(`syncFoundVia("Chart: Deezer")`); await settle();
   html = p.nodes.get("#found-via-list").innerHTML;
   assert.match(html, /14 of 20 are in your library and already in .Mine./);
+});
+
+test("fork v168: a pasted non-music link asks first; music links still go at once", async () => {
+  const p = livePage(); await settle();
+  const posts = [];
+  p.setFetch(async (url, options) => {
+    if (url === "/api/links/any") posts.push(JSON.parse(options.body));
+    return {ok: true, json: async () => ({lines: [], links: []})};
+  });
+  await p.run('missingSendLinks("https://www.facebook.com/1000/videos/mixtape/1777/")');
+  assert.equal(posts.length, 0, "nothing sent yet");
+  assert.match(p.nodes.get("#missing-search-results").innerHTML, /isn't a music link[\s\S]*data-missing-read-page/);
+  await p.click({"[data-missing-read-page]": {}});
+  for (let i = 0; i < 3; i++) await settle();
+  assert.equal(posts.length, 1);
+  await p.run('missingSendLinks("https://www.youtube.com/watch?v=abc\\nhttps://tidal.com/browse/track/1")');
+  for (let i = 0; i < 3; i++) await settle();
+  assert.equal(posts.length, 2, "music links go straight away");
 });

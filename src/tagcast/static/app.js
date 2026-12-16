@@ -157,8 +157,12 @@ function duplicateTrackPosition(track) {
 }
 // A repeated title elsewhere in a track list is not an extra copy. Compare per disc.
 // Fork v53: the "Duplicated" tag means the same title twice on one album, whatever the track numbers.
+// fork v168: "Threats" and "Threats Featuring Chen Lo" are the same song.
+const withoutFeaturing = title => String(title || "")
+  .replace(/\s*[([]\s*(?:feat\.?|ft\.?|featuring)\s[^)\]]*[)\]]/gi, "")
+  .replace(/\s+(?:feat\.?|ft\.?|featuring)\s.*$/i, "").trim() || String(title || "");
 function duplicateTitleKey(track) {
-  const title = titleKey(track.title);
+  const title = titleKey(withoutFeaturing(track.title));
   return title ? JSON.stringify([Number(track.album_id) || 0, title]) : "";
 }
 

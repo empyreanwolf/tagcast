@@ -110,6 +110,11 @@ def html_to_lines(source):
     prose; a table row becomes "A - B" with the rank/year cells dropped."""
     source = re.sub(r"(?is)<(script|style|noscript|svg|nav|footer|header|form|iframe)\b.*?</\1>", " ", source or "")
     source = re.sub(r"(?s)<!--.*?-->", " ", source)
+    # fork v168: <head> is page details, never the list (Facebook's meta tags held the title as fake songs), and a tag
+    # with a line break inside it (content="…\n…") must stay one tag, or half of it is read as text.
+    source = re.sub(r"(?is)<head\b.*?</head>", " ", source)
+    source = re.sub(r"(?is)<meta\b[^>]*>|<link\b[^>]*>|<title\b.*?</title>", " ", source)
+    source = TAG.sub(lambda m: m.group(0).replace("\n", " ").replace("\r", " "), source)
 
     def row(m):
         cells = [clean_text(TAG.sub(" ", c)) for c in re.findall(r"(?is)<t[dh]\b[^>]*>(.*?)</t[dh]>", m.group(1))]
@@ -501,6 +506,8 @@ class PageList:
         if not (link or "").strip() and not (pasted or "").strip():
             raise PageError("Paste a page link, or the text of the page.")
         found = dedupe(self.collect(link, pasted))
+        if not found and re.search(r"(?:facebook\.com|fb\.watch|instagram\.com|tiktok\.com|vimeo\.com)/", link or "", re.I):
+            raise PageError("That's a single video, not a list of songs or albums, so there's nothing to look up here.")  # fork v168
         if not found:
             raise PageError("Couldn't find any \"Artist - Album\" lines on that page. "
                             "If the site hides its list from Tagcast, copy the text and use \"Paste the text instead\".")

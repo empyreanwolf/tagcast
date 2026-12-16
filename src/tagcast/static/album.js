@@ -218,6 +218,7 @@ function twice(album) {
 
 function duplicateTrackBadge(track, titles) {
   if (!titles.has(duplicateTitleKey(track))) return "";
+  if (live() && !albumView.trash && typeof dupeBadge === "function") return dupeBadge(track);  // fork v168
   // fork v154: on a live album the tag is a button that ticks the extra copies for the trash.
   return live() && !albumView.trash ? ' <button type="button" class="pill missing pill-button" data-select-extra title="This title appears more than once on this album. Click to tick the extra copies for the trash (the first copy stays).">Duplicated</button>'
     : ' <span class="pill missing" title="This title appears more than once on this album. Compare the tracks before choosing a copy.">Duplicated</span>';
@@ -277,7 +278,7 @@ function renderAlbumView() {
       <div class="album-labels" aria-label="Genres and tags">${genres.map(g => `<button type="button" class="album-genre-chip" data-browse-kind="genres" data-browse-key="${escapeHtml(g.toLocaleLowerCase())}" data-browse-label="${escapeHtml(g)}" title="Genre: ${escapeHtml(g)}">${escapeHtml(g)}</button>`).join("")}${typeof albumTagChips === "function" ? albumTagChips(album) : ""}</div>
       ${albumRatingControls(discs)}
       <div class="album-detail-actions"><button class="button primary" data-play-album data-play-album-id="${id}" ${canPlay ? "" : "disabled"}>▶ Play album</button><button type="button" class="button" data-shuffle-album data-play-album-id="${id}" ${canPlay ? "" : "disabled"}>Shuffle album</button>
-        ${queueButton(album.id, null, false, true)}${quickAddButton(album.id, null, true)}${playlistAlbumButton(album.id)}<button class="button" data-edit-album="${escapeHtml(ids.join(","))}">Edit</button>${live() ? albumFindLyricsButton() : ""}${live() ? `<button type="button" class="button album-more" data-album-more aria-label="More album actions" aria-haspopup="menu" aria-controls="album-action-menu" aria-expanded="false" ${albumView.trash || saving || checking ? "disabled" : ""}>⋯</button>` : ""}</div>
+        ${queueButton(album.id, null, false, true)}${quickAddButton(album.id, null, true)}${playlistAlbumButton(album.id)}<button class="button" data-edit-album="${escapeHtml(ids.join(","))}">Edit</button>${live() ? albumFindLyricsButton() : ""}${live() && !albumView.trash && typeof dupeButton === "function" ? dupeButton(discs) : ""}${live() ? `<button type="button" class="button album-more" data-album-more aria-label="More album actions" aria-haspopup="menu" aria-controls="album-action-menu" aria-expanded="false" ${albumView.trash || saving || checking ? "disabled" : ""}>⋯</button>` : ""}</div>
       ${live() ? "" : '<p class="muted">Connect iBroadcast to listen. You can edit this local preview.</p>'}</div></div>
     <section id="album-guide-notes" aria-label="Album background" hidden></section>
     <section id="album-information" class="album-information artist-biography" aria-label="TheAudioDB album information" hidden></section>

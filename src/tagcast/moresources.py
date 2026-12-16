@@ -503,7 +503,9 @@ class MoreSources(YtdlpWorker):
                 total = d.get("total_bytes") or d.get("total_bytes_estimate") or 0
                 self._progress(jid, done, total)
 
-        folder = self._part_path(jid).parent / f"split-{jid}"
+        # fork v168: a fresh folder per try: an earlier try's ffmpeg (a long video converts for minutes) can still hold
+        # the old one open on Windows (WinError 32).
+        folder = self._part_path(jid).parent / f"split-{jid}-{int(time.time() * 1000) % 10**8}"
         if p.get("local_audio") and Path(p["local_audio"]).exists():  # fork v131: the smart split already downloaded it
             file = p["local_audio"]
             folder.mkdir(parents=True, exist_ok=True)  # the download step normally makes it; ffmpeg writes the cuts here

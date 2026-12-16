@@ -1450,3 +1450,8 @@ ul.dl-failed>li{border:1px solid #d9a39c;border-radius:8px;padding:10px 12px;mar
 .now-playing-footer #queue-clear-rest{margin-bottom:8px}
 @media(max-width:760px){.now-playing-panel{width:100%}}
 .more-by-artist{margin:34px 0 8px}
+
+/* fork v168: what Delete duplicates does with each copy */
+.dupe-state { font-size: .78em; font-weight: 600; opacity: .85; margin-left: .25em; }
+.dupe-state.delete { color: #e2725b; }
+.dupe-state.other { font-weight: 400; opacity: .7; }

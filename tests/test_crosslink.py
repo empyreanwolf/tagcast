@@ -288,3 +288,74 @@ class FakeResponse:
 
     def iter_content(self, size):
         yield self.data
+
+
+class PageHtmlTests(unittest.TestCase):
+    """fork v168: a Facebook video page's meta tags (with line breaks inside) were read as albums."""
+
+    def test_meta_tags_with_line_breaks_are_not_text(self):
+        from tagcast.pagelist import candidates_from_lines, html_to_lines
+        html = ('<html><head><title>Cormega Mixtape\nAngel Dust [ Havoc Of Mobb Deep ] GETO MUSIC</title>'
+                '<meta property="og:title" content="Cormega Hustler/Rapper Mixtape [HQ Bass] \nAngel Dust [ Havoc Of Mobb Deep ] GETO MUSIC" />'
+                '<meta name="twitter:description" content="x\ny" /></head><body><div class="x\n y">hi</div>'
+                '<ul><li>Nas - Illmatic</li><li>Mobb Deep - The Infamous</li></ul></body></html>')
+        lines = html_to_lines(html)
+        self.assertFalse([line for line in lines if "meta" in line or "GETO" in line or 'content="' in line])
+        self.assertEqual([(c["artist"], c["album"]) for c in candidates_from_lines(lines)],
+                         [("Nas", "Illmatic"), ("Mobb Deep", "The Infamous")])
+
+    def test_html_junk_is_never_a_wish(self):
+        from tagcast.library import LibraryError
+        from tagcast.wishlist import Wishlist
+        studio = LocalStudio()
+        junk = {"id": "a", "key": "k", "kind": "album", "artist": "Angel Dust", "title": 'GETO MUSIC" /><meta name="twitter:description" content="x'}
+        studio._write("wishlist.json", {"items": [junk, {**junk, "id": "b", "title": "Real Album"}]})
+        wishes = Wishlist(studio, scheduler=False)
+        self.assertEqual([i["title"] for i in wishes.state["items"]], ["Real Album"])
+        with self.assertRaises(LibraryError):
+            wishes.add("album", "Angel Dust", 'GETO MUSIC" />')
+
+
+class FileBusyTests(unittest.TestCase):
+    """fork v168: Windows' "file is being used by another process" gets one more try, then a clear message."""
+
+    def test_busy_file_is_retried_once_then_explained(self):
+        import sys
+        import tempfile
+        import types
+        from pathlib import Path
+        from unittest import mock
+
+        from tagcast.source_worker import JobFailed
+        from tagcast.youtube import YtdlpWorker
+        calls = []
+
+        class FakeYDL:
+            def __init__(self, opts):
+                self.folder = Path(opts["outtmpl"]).parent
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def extract_info(self, url, download=True):
+                calls.append(url)
+                if len(calls) == 1:
+                    raise Exception("ERROR: Unable to download video: [WinError 32] The process cannot access the file "
+                                    "because it is being used by another process: 'C:\\\\Music\\\\_incomplete\\\\split-1'")
+                (self.folder / "audio.mp3").write_bytes(b"x")
+                return {"title": "ok"}
+        fake = types.SimpleNamespace(YoutubeDL=FakeYDL, utils=types.SimpleNamespace(DownloadError=type("DE", (Exception,), {})))
+        worker = YtdlpWorker.__new__(YtdlpWorker)
+        folder = Path(tempfile.mkdtemp()) / "yt-1"
+        with mock.patch.dict(sys.modules, {"yt_dlp": fake}), mock.patch("tagcast.youtube.time.sleep", lambda s: None), \
+                mock.patch("tagcast.youtube.ffmpeg_path", lambda: None):
+            file, info = worker._yt_fetch("https://youtu.be/x", folder, lambda d: None)
+            self.assertEqual((Path(file).name, len(calls)), ("audio.mp3", 2))
+            calls.clear()
+            calls.append("already failed once")
+            FakeYDL.extract_info = lambda self, url, download=True: (_ for _ in ()).throw(Exception("[WinError 32] being used by another process"))
+            with self.assertRaisesRegex(JobFailed, "Windows kept a download file open"):
+                worker._yt_fetch("https://youtu.be/x", folder, lambda d: None)

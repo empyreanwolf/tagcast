@@ -433,6 +433,9 @@ def best_video(entries, artist, title, want_seconds=0):
     return best
 
 
+FILE_BUSY = re.compile(r"WinError 32|being used by another process|PermissionError: \[Errno 13\]", re.I)  # fork v168
+
+
 class YtdlpWorker(FileWorker):
     """Downloads a page's best audio with yt-dlp and saves it like every other source (v59)."""
 
@@ -466,35 +469,50 @@ class YtdlpWorker(FileWorker):
         if ffmpeg:
             opts.update(format="bestaudio/best", ffmpeg_location=ffmpeg,
                         postprocessors=[{"key": "FFmpegExtractAudio", "preferredcodec": "mp3", "preferredquality": "0"}])
-        try:
-            with yt_dlp.YoutubeDL(opts) as ydl:
-                info = ydl.extract_info(url, download=True) or {}
-        except (StopRequested, JobCancelled):
-            raise
-        except Exception as error:
-            reason = str(error)
-            if isinstance(error, yt_dlp.utils.DownloadError) and error.exc_info and isinstance(error.exc_info[1], (StopRequested, JobCancelled)):
-                raise error.exc_info[1]
-            if AGE_GATE.search(reason):
-                raise AgeRestricted("Age-restricted on YouTube (sign-in needed). Tagcast tries other sources; "
-                                    "to download it from YouTube, set YouTube cookies in Settings.") from None
-            if re.search(r"HTTP Error 403|403: Forbidden", reason):
-                raise DownloadBlocked("YouTube refused the download (HTTP 403). Tagcast tries another upload and other sources. "
-                                      "If it keeps happening: Settings → YouTube → Update yt-dlp, then restart Tagcast.") from None
-            if "Requested format is not available" in reason or "JavaScript runtime" in reason:   # fork v117/v119
-                if setup_js_runtime():
-                    raise JobFailed("YouTube needs Deno to read its audio. Tagcast is installing it now: Retry this in a minute, "
-                                    "then restart Tagcast if it still fails.") from None
-                raise JobFailed("YouTube offered no audio format to yt-dlp. Settings → YouTube → Update yt-dlp, then restart "
-                                "Tagcast (Deno is "
-                                + ("installed" if find_js_runtime() else "missing, see the log")
-                                + ").") from None
-            raise JobFailed(f"YouTube download failed ({plain_error(reason)[:160]}). Updating yt-dlp often fixes this.") from None
+        for attempt in (1, 2):
+            try:
+                with yt_dlp.YoutubeDL(opts) as ydl:
+                    info = ydl.extract_info(url, download=True) or {}
+                break
+            except (StopRequested, JobCancelled):
+                raise
+            except Exception as error:
+                if attempt == 1 and FILE_BUSY.search(str(error)):
+                    # fork v168: Windows had a file open (antivirus scanning it, or an earlier try's ffmpeg): wait, go again
+                    log.info("yt-dlp: a file was busy (%s); trying once more in 3 s", plain_error(str(error))[:200])
+                    time.sleep(3)
+                    continue
+                self._yt_error(error)
         files = sorted((p for p in folder.glob("audio.*") if p.suffix not in (".part", ".ytdl", ".webp", ".jpg", ".png")),
                        key=lambda p: p.suffix != ".mp3")
         if not files:
             raise JobFailed("YouTube gave no audio file")
         return files[0], info
+
+    def _yt_error(self, error):
+        """yt-dlp's error as the message Tagcast shows (and the kind of failure the fallback acts on)."""
+        import yt_dlp
+        reason = str(error)
+        if isinstance(error, yt_dlp.utils.DownloadError) and error.exc_info and isinstance(error.exc_info[1], (StopRequested, JobCancelled)):
+            raise error.exc_info[1]
+        if AGE_GATE.search(reason):
+            raise AgeRestricted("Age-restricted on YouTube (sign-in needed). Tagcast tries other sources; "
+                                "to download it from YouTube, set YouTube cookies in Settings.") from None
+        if re.search(r"HTTP Error 403|403: Forbidden", reason):
+            raise DownloadBlocked("YouTube refused the download (HTTP 403). Tagcast tries another upload and other sources. "
+                                  "If it keeps happening: Settings → YouTube → Update yt-dlp, then restart Tagcast.") from None
+        if "Requested format is not available" in reason or "JavaScript runtime" in reason:   # fork v117/v119
+            if setup_js_runtime():
+                raise JobFailed("YouTube needs Deno to read its audio. Tagcast is installing it now: Retry this in a minute, "
+                                "then restart Tagcast if it still fails.") from None
+            raise JobFailed("YouTube offered no audio format to yt-dlp. Settings → YouTube → Update yt-dlp, then restart "
+                            "Tagcast (Deno is "
+                            + ("installed" if find_js_runtime() else "missing, see the log")
+                            + ").") from None
+        if FILE_BUSY.search(reason):
+            raise JobFailed("Windows kept a download file open (antivirus scanning it, or an earlier try still converting). "
+                            "Retry in a minute usually works.") from None
+        raise JobFailed(f"YouTube download failed ({plain_error(reason)[:300]}). Updating yt-dlp often fixes this.") from None
 
     @staticmethod
     def _yt_cover(info):
@@ -615,7 +633,7 @@ class YtdlpWorker(FileWorker):
                 total = d.get("total_bytes") or d.get("total_bytes_estimate") or 0
                 self._progress(jid, done, total)
 
-        folder = self._part_path(jid).parent / f"yt-{jid}"
+        folder = self._part_path(jid).parent / f"yt-{jid}-{int(time.time() * 1000) % 10**8}"  # fork v168: fresh per try
         try:
             got = self._fetch_watched(p["url"], folder, hook)
         except JobFailed as error:

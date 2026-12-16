@@ -414,11 +414,7 @@ async function moveToTrash() {
   setActionStatus("#trash-status", "Checking iBroadcast…", true);
   try {
     const result = await api("/api/trash", {tracks});
-    const albumOf = new Map(tracks.map(t => [t.id, t.album_id]));
-    const entry = {scope: "album", trash: true, selection: [{id: album.id, name: album.name, artist: album.artist}],
-      created: new Date().toISOString(), status: "sent", source: "ibroadcast", error: "",
-      changes: result.results.map(r => ({kind: "track", id: r.id, albumId: albumOf.get(String(r.id)), label: r.label, status: r.status,
-        fields: {trash: {before: "In your library", after: "In the trash"}}}))};
+    const entry = trashHistoryEntry(album, tracks, result);
     state.history.unshift(entry);
     pendingAlbums = null;
     dropTracks(tracks.map(t => t.id));
@@ -448,8 +444,10 @@ document.addEventListener("click", event => {
     return;
   }
   const row = event.target.closest("[data-row-trash]");
-  if (row) {
-    if (!row.disabled && live() && !state.loading && !saving && !albumView.loading) showTrashReview(row.dataset.rowTrash);
+  if (row) {  // fork v168: no dialog; it queues in the background and you can delete the next one straight away
+    if (row.disabled || !live() || state.loading || albumView.loading) return;
+    const found = albumDiscs().flatMap(d => d.tracks.filter(t => String(t.id) === row.dataset.rowTrash).map(t => ({d, t})))[0];
+    if (found) backgroundTrash(found.d, [{id: String(found.t.id), album_id: String(found.d.id), title: found.t.title}], `“${found.t.title}”`);
     return;
   }
   const confirmOne = albumView.one && event.target.closest("#trash-confirm");
@@ -474,4 +472,125 @@ document.addEventListener("change", event => {
   if (event.target.checked) albumView.trash.add(event.target.dataset.trashTrack);
   else albumView.trash.delete(event.target.dataset.trashTrack);
   renderAlbumView();
+});
+
+// -- fork v168: one click deletes every extra copy on this album, in the background ----------------------
+// Each "Duplicated" group keeps one copy: the one you pick, or else the one with more plays/rating/tags, then
+// fuller tags (credits, composers, genres), then the better file (FLAC, then longer), then the newest upload.
+// "Keep all copies" leaves a group alone. Copies whose lengths differ by more than 5 s are other versions:
+// they are never deleted by the button. The delete runs in the background queue; you can keep working.
+const dupeView = {album: null, keep: new Map(), skip: new Set(), cache: null};
+
+function dupeState() {
+  if (dupeView.album !== albumView.id) { dupeView.album = albumView.id; dupeView.keep = new Map(); dupeView.skip = new Set(); dupeView.cache = null; }
+  return dupeView;
+}
+
+function dupeScore(t) {
+  const n = list => Array.isArray(list) ? list.length : 0;
+  return [Number(t.plays) || 0, Number(t.rating) || 0, n(t.tags),
+    n(t.performers) + n(t.credits) + n(t.composers) + n(t.genres),
+    t.format === "FLAC" ? 1 : 0, Math.round(Number(t.length) || 0), trashUploadedAt(t)];
+}
+
+function dupeBetter(a, b) {  // true when a should be kept over b
+  const x = dupeScore(a), y = dupeScore(b);
+  for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return x[i] > y[i];
+  return false;
+}
+
+function dupePlan(discs) {
+  const view = dupeState();
+  const sig = JSON.stringify([discs.map(d => d.tracks.map(t => t.id)), [...view.keep], [...view.skip]]);
+  if (view.cache?.sig === sig) return view.cache.plan;
+  const groups = [], byTrack = new Map(), remove = [];
+  for (const disc of discs) {
+    const found = new Map();
+    for (const t of disc.tracks) {
+      const key = duplicateTitleKey(t);
+      if (!key) continue;
+      if (!found.has(key)) found.set(key, []);
+      found.get(key).push(t);
+    }
+    for (const [key, tracks] of found) {
+      if (tracks.length < 2) continue;
+      const lengths = tracks.map(t => Number(t.length)).filter(n => n > 0);
+      const versions = lengths.length > 1 && Math.max(...lengths) - Math.min(...lengths) > 5;
+      const picked = tracks.find(t => String(t.id) === view.keep.get(key));
+      const keep = picked || tracks.reduce((best, t) => dupeBetter(t, best) ? t : best, tracks[0]);
+      const group = {key, tracks, keep: String(keep.id), skip: view.skip.has(key), versions};
+      groups.push(group);
+      for (const t of tracks) byTrack.set(String(t.id), group);
+      if (!group.skip && !versions) remove.push(...tracks.filter(t => t !== keep).map(t => String(t.id)));
+    }
+  }
+  const plan = {groups, byTrack, remove};
+  view.cache = {sig, plan};
+  return plan;
+}
+
+function dupeButton(discs) {
+  const count = dupePlan(discs).remove.length;
+  return count ? `<button type="button" class="button danger" data-dupe-delete title="Moves the extra copies to iBroadcast's trash in the background. The copy marked “keep” stays.">${trashIcon}Delete duplicates (${count})</button>` : "";
+}
+
+function dupeBadge(track) {
+  const pill = ' <span class="pill missing" title="This title appears more than once on this album. Delete duplicates keeps the copy marked keep.">Duplicated</span>';
+  const group = dupePlan(albumDiscs()).byTrack.get(String(track.id));
+  if (!group) return pill;
+  const key = escapeHtml(group.key), id = escapeHtml(track.id), note = (text, cls = "") => ` <small class="dupe-state${cls}">${text}</small>`;
+  if (group.versions) return pill + note("lengths differ: another version? Left alone", " other");
+  if (group.skip) return pill + note("keeping all copies") + (String(track.id) === group.keep ? ` <button type="button" class="text-action" data-dupe-unskip="${key}">Undo</button>` : "");
+  if (String(track.id) === group.keep)
+    return pill + note("keep") + ` <button type="button" class="text-action" data-dupe-skip="${key}" title="Don't delete any copy of this song">Keep all copies</button>`;
+  return pill + note("will delete", " delete") + ` <button type="button" class="text-action" data-dupe-keep="${id}" data-dupe-key="${key}">Keep this one</button>`;
+}
+
+function trashHistoryEntry(album, tracks, result) {
+  const albumOf = new Map(tracks.map(t => [t.id, t.album_id]));
+  return {scope: "album", trash: true, selection: [{id: album.id, name: album.name, artist: album.artist}],
+    created: new Date().toISOString(), status: "sent", source: "ibroadcast", error: "",
+    changes: result.results.map(r => ({kind: "track", id: r.id, albumId: albumOf.get(String(r.id)), label: r.label, status: r.status,
+      fields: {trash: {before: "In your library", after: "In the trash"}}}))};
+}
+
+function deleteDuplicates() {
+  const discs = albumDiscs();
+  if (!live() || state.loading || albumView.loading || !discs.length) return;
+  const plan = dupePlan(discs), wanted = new Set(plan.remove);
+  const tracks = discs.flatMap(d => d.tracks.filter(t => wanted.has(String(t.id)))
+    .map(t => ({id: String(t.id), album_id: String(d.id), title: t.title})));
+  if (!tracks.length) return;
+  backgroundTrash(discs[0], tracks, `${tracks.length} ${tracks.length === 1 ? "duplicate" : "duplicates"}`);
+}
+
+// Moves tracks to the trash without a dialog, in the background queue; the page stays usable.
+function backgroundTrash(album, tracks, noun) {
+  // Gone from the page at once; the trash itself waits its turn in the background queue (bottom right).
+  dropTracks(tracks.map(t => t.id));
+  pendingAlbums = null;
+  dupeView.cache = null;
+  render();
+  toast(`Deleting ${noun} from ${album.name} in the background. Keep going; the chip at the bottom right shows progress.`);
+  const send = typeof runQueued === "function" ? runQueued("/api/trash", {tracks}, `Delete ${noun} · ${album.name}`) : api("/api/trash", {tracks});
+  send.then(result => {
+    const entry = trashHistoryEntry(album, tracks, result);
+    state.history.unshift(entry);
+    if (typeof followJob === "function") followJob(result.job, entry);
+  }).catch(error => {
+    if (error.status === 401) { state.connection.connected = false; updateChrome(); }
+    toast(`Couldn't delete ${noun} from ${album.name}: ${error.message} Reload the library to see them again.`);
+  });
+}
+
+document.addEventListener("click", event => {
+  if (state.screen !== "album" || albumView.trash) return;
+  const view = dupeState();
+  if (event.target.closest("[data-dupe-delete]")) { deleteDuplicates(); return; }
+  const keep = event.target.closest("[data-dupe-keep]");
+  if (keep) { view.keep.set(keep.dataset.dupeKey, keep.dataset.dupeKeep); view.skip.delete(keep.dataset.dupeKey); view.cache = null; renderAlbumView(); return; }
+  const skip = event.target.closest("[data-dupe-skip]");
+  if (skip) { view.skip.add(skip.dataset.dupeSkip); view.cache = null; renderAlbumView(); return; }
+  const unskip = event.target.closest("[data-dupe-unskip]");
+  if (unskip) { view.skip.delete(unskip.dataset.dupeUnskip); view.cache = null; renderAlbumView(); }
 });

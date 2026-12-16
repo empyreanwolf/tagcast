@@ -437,6 +437,7 @@ class Library:
             "format": FORMATS.get(text(track.get("type")).strip().lower(), ""),
             "artwork_id": number(track.get("artwork_id")),
             "rating": number(track.get("rating")),
+            "plays": number(track.get("plays")),  # fork v168: which duplicate copy to keep
             "tags": self.track_tags(track_id),
         }
 

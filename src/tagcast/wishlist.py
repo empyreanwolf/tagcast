@@ -16,11 +16,10 @@ import time
 from pathlib import Path
 
 from . import artist_match as match
-from . import vinyl
-from . import featured
+from . import featured, vinyl
+from .discography import SearchStopped
 from .downloads import album_key, artist_keys, song_key
 from .galaxy import find_existing_by_title, safe_name
-from .discography import SearchStopped
 from .library import LibraryError
 
 log = logging.getLogger("tagcast")
@@ -108,6 +107,12 @@ def _unswap(item):
         item["title"] = f"{item.get('title', '')}: {head.strip(' “')}"
 
 
+def _html_junk(*values):
+    """fork v168: text that is HTML (" /><meta name=…", content="…"), not a title."""
+    return any(re.search(r'/>|<\s*/?\s*(?:meta|link|div|span|script|a|p|br|img)\b|\b(?:content|property|name)="', str(v or ""), re.I)
+               for v in values)
+
+
 class Wishlist:
     def __init__(self, studio, scheduler=True):
         self.studio = studio
@@ -123,6 +128,10 @@ class Wishlist:
             item["key"] = self._key(item.get("kind", "song"), item.get("artist", ""), item.get("title", ""))
         self.state["items"] = [i for i in self.state["items"] if not (i["key"] in seen or seen.add(i["key"]))]
         self.drop_vinyl()
+        broken = [i for i in self.state["items"] if _html_junk(i.get("artist", ""), i.get("title", ""))]
+        if broken:  # fork v168: wishes made from a page's HTML (Facebook meta tags), never a real release
+            self.state["items"] = [i for i in self.state["items"] if i not in broken]
+            self._persist()
         if scheduler:
             threading.Thread(target=self._schedule, name="wishlist", daemon=True).start()
 
@@ -143,6 +152,8 @@ class Wishlist:
         artist, title = match.clean(artist), match.clean(title)
         if not artist or not title:
             raise LibraryError("A wish needs an artist and a title.")
+        if _html_junk(artist, title):
+            raise LibraryError("That is page code, not a song or album.")  # fork v168
         if vinyl.is_vinyl(title, release if kind != "song" else "") or (kind == "song" and vinyl.is_vinyl(album, release or "single")):
             raise LibraryError("Vinyl releases are left out.")  # fork v140
         key = self._key(kind, artist, title)

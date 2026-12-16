@@ -251,6 +251,7 @@
 :root[data-theme="dark"] .dl-dot.partly{background:#b78100}
 :root[data-theme="dark"] ul.dl-failed>li{border:1px solid #a3706a}
 :root[data-theme="dark"] .dl-idle{color: #ae7b00}
+:root[data-theme="dark"] .dupe-state.delete{color: #e07059}
 
 /* set by hand */
 :root[data-theme="dark"]{color-scheme:dark}
@@ -517,6 +518,7 @@
 :root:not([data-theme="light"]) .dl-dot.partly{background:#b78100}
 :root:not([data-theme="light"]) ul.dl-failed>li{border:1px solid #a3706a}
 :root:not([data-theme="light"]) .dl-idle{color: #ae7b00}
+:root:not([data-theme="light"]) .dupe-state.delete{color: #e07059}
 
 /* set by hand */
 :root:not([data-theme="light"]){color-scheme:dark}

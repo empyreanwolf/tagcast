@@ -107,7 +107,7 @@ function renderTasks() {
   const pill = $("#tasks-pill");
   pill.dataset.state = going.length ? (bgTasks.view?.congested ? "busy" : "working") : "error";
   const parts = [];
-  if (going.length) parts.push(`Saving ${going.length} ${going.length === 1 ? "change" : "changes"}${waiting ? ` · ${waiting} waiting` : ""}`);
+  if (going.length) parts.push(`Working in the background: ${going.length} ${going.length === 1 ? "change" : "changes"}${waiting ? ` · ${waiting} waiting` : ""}`);  // fork v168
   if (failed.length) parts.push(`${failed.length} not saved`);
   pill.textContent = parts.join(" · ");
   pill.setAttribute("aria-expanded", String(bgTasks.open));
