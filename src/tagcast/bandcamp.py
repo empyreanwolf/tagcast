@@ -143,12 +143,13 @@ def parse_release(page, url):
 
 
 def music_page_releases(page):
-    """Relative /album/… and /track/… links on an artist's /music page."""
+    """/album/… and /track/… links on an artist's /music page. fork v172: a label page links many releases on the
+    artists' own pages (https://phoniks.bandcamp.com/album/…): those keep their address; the page's own stay relative."""
     if 'div id="discography"' in page:  # an artist with one album: /music shows that album
         links = list(dict.fromkeys(re.findall(r'href="(/album/[^"?#]+)"', page)))
         return links[:1]
     found = re.findall(r'(?:href="|&quot;|")((?:https?://[^/"&]+)?/(?:album|track)/[^"&?#\s<>]+)', page)
-    found = [re.sub(r"^https?://[^/]+", "", f) for f in found]
+    found = [f if re.match(r"^https?://[^/]+\.bandcamp\.com/", f, re.I) else re.sub(r"^https?://[^/]+", "", f) for f in found]
     return list(dict.fromkeys(found))[:MAX_RELEASES]
 
 
@@ -303,7 +304,7 @@ class Bandcamp(FileWorker):
     def discography(self, url):
         """Every release of the artist of this link (album links give that artist's releases too)."""
         base, path = base_url(url)
-        releases = [urljoin(base, p) for p in self.releases_on(base)]
+        releases = list(dict.fromkeys(urljoin(base, p) for p in self.releases_on(base)))  # fork v172: links may be whole
         if not releases and re.match(r"^/(album|track)/", path):
             releases = [base + path]
         if not releases:

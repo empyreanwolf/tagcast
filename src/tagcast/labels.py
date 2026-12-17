@@ -18,7 +18,7 @@ import logging
 import re
 import threading
 import time
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
 from . import artist_match as match
 from .library import LibraryError, text
@@ -41,6 +41,11 @@ def _credit(entries):
                    for e in entries or []).strip()
 
 
+def _keep_artist_host(link):
+    """fork v172: a release on the artist's own Bandcamp page (a label page links them) keeps its address."""
+    return link if re.match(r"^https?://[^/]+\.bandcamp\.com/", link, re.I) else re.sub(r"^https?://[^/]+", "", link)
+
+
 def bandcamp_items(page):
     """(title, artist, path) for each release on a Bandcamp /music page. Label pages name the artist
     per release ("artist-override"); big pages ship part of the grid as JSON (data-client-items)."""
@@ -54,14 +59,14 @@ def bandcamp_items(page):
         artist = re.search(r'<span[^>]*class="[^"]*artist-override[^"]*"[^>]*>(.*?)</span>', inner, re.S)
         name = re.sub(r"<span.*", "", inner, flags=re.S)
         clean = lambda s: " ".join(htmllib.unescape(re.sub(r"<[^>]+>", " ", s)).split())
-        out.append((clean(name), clean(artist.group(1)) if artist else "", re.sub(r"^https?://[^/]+", "", link.group(1))))
+        out.append((clean(name), clean(artist.group(1)) if artist else "", _keep_artist_host(link.group(1))))
     blob = re.search(r'data-client-items="([^"]+)"', page or "")
     if blob:
         try:
             for item in json.loads(htmllib.unescape(blob.group(1))):
                 path = text(item.get("page_url"))
                 if path and item.get("title"):
-                    out.append((text(item["title"]), text(item.get("artist")), re.sub(r"^https?://[^/]+", "", path)))
+                    out.append((text(item["title"]), text(item.get("artist")), _keep_artist_host(path)))
         except (ValueError, AttributeError, TypeError):
             pass
     seen, unique = set(), []
@@ -128,8 +133,10 @@ class Labels:
             items = [(p.rsplit("/", 1)[-1].replace("-", " ").title(), "", p) for p in music_page_releases(page)]
         if not items:
             raise LabelError("No releases found on this Bandcamp page.")
-        rows = [{"id": path, "title": title, "artist": artist or label, "year": "", "type": "track" if path.startswith("/track/") else "album",
-                 "url": base + path, "source": "bandcamp"} for title, artist, path in items[:MAX_ROWS]]
+        seen = set()  # fork v172: the same release linked whole and relative is one row
+        items = [i for i in items if not (urljoin(base + "/", i[2]) in seen or seen.add(urljoin(base + "/", i[2])))]
+        rows = [{"id": path, "title": title, "artist": artist or label, "year": "", "type": "track" if "/track/" in path else "album",
+                 "url": urljoin(base + "/", path), "source": "bandcamp"} for title, artist, path in items[:MAX_ROWS]]
         return {"label": label, "where": "Bandcamp", "url": base, "others": [], "rows": rows}
 
     def _musicbrainz(self, name, label_id, singles):

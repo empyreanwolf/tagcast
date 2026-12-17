@@ -27,7 +27,8 @@ class FakeHttp:
 class LabelTests(unittest.TestCase):
     def test_bandcamp_page_rows_with_artist_override_and_json(self):
         self.assertEqual(bandcamp_items(PAGE), [("The Mouse & The Mask", "Danger Doom", "/album/the-mouse-and-the-mask"),
-                                                ("Own Release", "", "/album/own-label"), ("Late One", "Atmosphere", "/album/late-one")])
+                                                ("Own Release", "", "https://rhymesayers.bandcamp.com/album/own-label"),  # fork v172: kept whole
+                                                ("Late One", "Atmosphere", "/album/late-one")])
         self.assertEqual(band_name(PAGE), "Rhymesayers Entertainment")
 
     def test_musicbrainz_label_groups_releases_and_skips_singles_and_compilations(self):
