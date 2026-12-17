@@ -1455,3 +1455,8 @@ ul.dl-failed>li{border:1px solid #d9a39c;border-radius:8px;padding:10px 12px;mar
 .dupe-state { font-size: .78em; font-weight: 600; opacity: .85; margin-left: .25em; }
 .dupe-state.delete { color: #e2725b; }
 .dupe-state.other { font-weight: 400; opacity: .7; }
+
+/* fork v170: keys and passwords are plain text boxes shown as dots. A real password box made Chrome treat every page
+   with one as a sign-in form: "Save password?" with whatever you typed elsewhere (an artist name) as the username. */
+.secret-field { -webkit-text-security: disc; text-security: disc; font-family: inherit; }
+.secret-field::placeholder { -webkit-text-security: none; }

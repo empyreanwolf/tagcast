@@ -9329,7 +9329,7 @@ test('Settings suspends and restores the same metadata editor DOM and draft on B
 test('Settings save failure keeps the page and fields, serializes saves and releases locked controls',async()=>{
  const p=livePage();await settle();p.run('openSettings("sources")');let finish,posts=0;
  p.setFetch(()=>{posts++;return new Promise(resolve=>{finish=resolve;});});
- p.run(`const settingsKey={name:'discogs_token',type:'password',value:'typed-key',disabled:false};const saveTestForm={elements:{auto_lookup:{checked:true},auto_updates:{checked:false}},querySelectorAll:s=>s==='input[type=password]'?[settingsKey]:s==='input, select, button[data-clear-key]'?[settingsKey]:[]};`);
+ p.run(`const settingsKey={name:'discogs_token',type:'password',value:'typed-key',disabled:false};const saveTestForm={elements:{auto_lookup:{checked:true},auto_updates:{checked:false}},querySelectorAll:s=>s==='input.secret-field'?[settingsKey]:s==='input, select, button[data-clear-key]'?[settingsKey]:[]};`);
  const saving=p.run('saveSettings(saveTestForm)');await settle();assert.equal(p.run('settingsKey.disabled'),true);
  await p.run('saveSettings(saveTestForm)');assert.equal(posts,1);
  finish({ok:false,status:400,json:async()=>({error:'That key does not look right.'})});await saving;
@@ -12381,7 +12381,7 @@ test('fork v125: typing in the log-sync panel survives the live refresh', async 
   const html = p.nodes.get('#activity-content').innerHTML;
   assert.match(html, /<details class="act-sync" open>/);
   assert.match(html, /value="me\/tagcast-logs"/);
-  assert.match(html, /type="password"[^>]*value="abc"/);
+  assert.match(html, /class="secret-field"[^>]*value="abc"/);
 });
 
 test('fork v126: Send now shows a busy state and the last page list can be reopened', async () => {
@@ -12904,4 +12904,11 @@ test("fork v169: a Downloads tab whose script hasn't loaded yet says Loading ins
   p.run('globalThis.__tagclean = tagcleanHtml; tagcleanHtml = undefined; downloadsView.tab = "tagclean"');
   await p.run('showDownloads("tagclean")');
   assert.match(p.nodes.get("#downloads-content").innerHTML, /Loading…/);
+});
+
+test("fork v170: no password box anywhere, so Chrome never offers to save a password", () => {
+  const fs = require("fs"), path = require("path");
+  const dir = path.join(__dirname, "..", "src", "tagcast", "static");
+  for (const f of fs.readdirSync(dir).filter(f => /\.(js|html)$/.test(f)))
+    assert.doesNotMatch(fs.readFileSync(path.join(dir, f), "utf8"), /type=["']?password/, f);
 });

@@ -47,7 +47,7 @@ function spotifyHtml() {
     ${spotifyView.searchNote ? `<p class="dl-have">${escapeHtml(spotifyView.searchNote)}</p>` : ""}
     <p class="muted">If Spotify limits spotDL's built-in key, add your own free app key from developer.spotify.com (Client ID and Secret).${st.own_key ? " Your own key is in use." : ""}</p>
     <div class="dl-actions"><input id="spotify-id" type="text" maxlength="100" placeholder="Client ID" aria-label="Spotify client ID">
-      <input id="spotify-secret" type="password" maxlength="100" placeholder="Client secret" aria-label="Spotify client secret">
+      <input id="spotify-secret" type="text" class="secret-field" autocomplete="off" data-lpignore="true" data-1p-ignore data-bwignore spellcheck="false" autocapitalize="off" maxlength="100" placeholder="Client secret" aria-label="Spotify client secret">
       <button type="button" class="button" data-spotify="key">Save key</button>${st.own_key ? `<button type="button" class="text-action" data-spotify="clear">Use built-in key</button>` : ""}</div></details>`;
 }
 

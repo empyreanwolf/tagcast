@@ -215,7 +215,7 @@ function renderSettingsContent() {
     ${keyed.map(s => {
       const env = lookup.keysFromEnv.includes(s.key);
       const available = s.available ?? s.enabled;
-      return `<div class="setting-row"><div><strong>${escapeHtml(s.label)}</strong> <span class="status ${available ? "saved" : "not_sent"}">${available ? "Key ready" : "Needs a key"}</span><small>${escapeHtml(s.key_help)}</small></div>${env ? '<span class="muted">Set by an environment variable</span>' : `<input type="password" name="${s.key}" autocomplete="off" spellcheck="false" placeholder="${available ? "Saved · type to replace" : "Paste your key"}" aria-label="${escapeHtml(s.label)} key">${available ? `<button type="button" class="text-action" data-clear-key="${s.key}">Remove</button>` : ""}`}</div>`;
+      return `<div class="setting-row"><div><strong>${escapeHtml(s.label)}</strong> <span class="status ${available ? "saved" : "not_sent"}">${available ? "Key ready" : "Needs a key"}</span><small>${escapeHtml(s.key_help)}</small></div>${env ? '<span class="muted">Set by an environment variable</span>' : `<input type="text" class="secret-field" data-lpignore="true" data-1p-ignore data-bwignore autocapitalize="off" name="${s.key}" autocomplete="off" spellcheck="false" placeholder="${available ? "Saved · type to replace" : "Paste your key"}" aria-label="${escapeHtml(s.label)} key">${available ? `<button type="button" class="text-action" data-clear-key="${s.key}">Remove</button>` : ""}`}</div>`;
     }).join("")}
     <label class="checkline"><input type="checkbox" name="auto_lookup" ${lookup.auto ? "checked" : ""}> Look up an album in selected sources as soon as you open it</label>
     <p class="muted">Looking up sends the artist and album name to each selected source with an available key, if required. Tagcast waits between requests so it stays within each source's limits.</p>
@@ -245,7 +245,7 @@ async function saveSettings(form, clear) {
   if (form.elements.discover_source) body.discover_source = form.elements.discover_source.value;
   if (form.elements.artist_biographies) body.artist_biographies = form.elements.artist_biographies.checked;
   if (form.elements.album_information) body.album_information = form.elements.album_information.checked;
-  for (const input of form.querySelectorAll("input[type=password]")) if (input.value.trim()) body[input.name] = input.value.trim();
+  for (const input of form.querySelectorAll("input.secret-field")) if (input.value.trim()) body[input.name] = input.value.trim();
   if (clear) body[clear] = "";
   const locked = [...form.querySelectorAll("input, select, button[data-clear-key]")].map(input => [input, input.disabled]);
   for (const [input] of locked) input.disabled = true;

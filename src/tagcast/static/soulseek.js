@@ -44,7 +44,7 @@ function soulseekSettingsHtml() {
     <div class="dl-settings">
       <label>Sockseek program <input id="soulseek-exe" class="dl-path" maxlength="400" value="${escapeHtml(st.exe)}" placeholder="C:\\Users\\you\\Downloads\\sockseek\\sockseek.exe"></label>
       <label>Soulseek username <input id="soulseek-username" maxlength="100" value="${escapeHtml(st.username)}" autocomplete="off"></label>
-      <label>Soulseek password <input id="soulseek-password" type="password" maxlength="200" placeholder="${st.has_password ? "saved (type to change)" : ""}" autocomplete="new-password"></label>
+      <label>Soulseek password <input id="soulseek-password" type="text" class="secret-field" autocomplete="off" data-lpignore="true" data-1p-ignore data-bwignore spellcheck="false" autocapitalize="off" maxlength="200" placeholder="${st.has_password ? "saved (type to change)" : ""}"></label>
       <label>Files you share <input id="soulseek-files" type="number" min="0" value="${st.shared_files}"></label>
       <label>Folders you share <input id="soulseek-folders" type="number" min="0" value="${st.shared_folders}"></label>
       <label>Sockseek port <input id="soulseek-port" type="number" min="1024" max="65535" value="${st.port}"></label></div>
