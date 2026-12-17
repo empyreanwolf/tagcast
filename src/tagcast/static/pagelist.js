@@ -51,7 +51,7 @@ function pagelistHtml() {
   return `<p class="muted">Paste the link of a page with a list of albums — a "best of 2024" article, a Reddit thread, a Wikipedia list, a public Spotify playlist. Tagcast finds every artist and album on it and tells you which ones you don't have.</p>
     <div class="dl-actions"><input id="pagelist-link" type="url" class="grow" maxlength="2000" placeholder="https://…" value="${escapeHtml(v.link)}" aria-label="Page link">
       <button type="button" class="button primary" data-pagelist-read ${v.busy ? "disabled" : ""}>Read the page</button></div>
-    ${pagelistPresetsHtml()}${pagelistLastHtml()}
+    ${pagelistPresetsHtml()}${pagelistLastHtml()}${yourLinksHtml("pagelist")}
     <details ${v.textOpen ? "open" : ""} data-pagelist-text-box><summary>Paste the text instead</summary>
       <p class="muted">For sites that block Tagcast: select the list on the page, copy it, and paste it here.</p>
       <div class="dl-actions"><label>Name this list <input id="pagelist-name" maxlength="80" value="${escapeHtml(v.name ?? pagelistDefaultName())}"></label>
@@ -101,6 +101,7 @@ function pagelistPoll() {
     // Keep what the person is typing in an open edit row.
     if (!document.activeElement?.closest?.("[data-pagelist-edit-row]")) pagelistRender();
     if (v.job.state !== "done") pagelistPoll();
+    else yourLinksRefresh("pagelist");  // fork v171: "N rows found" on the link's line
   }, 1200);
 }
 
@@ -135,6 +136,7 @@ document.addEventListener("click", async event => {
       pagelistPoll();
     } catch (error) { v.error = error.message; v.job = null; if (/Paste the text instead/i.test(error.message)) v.textOpen = true; }
     v.busy = false; pagelistRender();
+    yourLinksRefresh("pagelist");  // fork v171
     return;
   }
   if (target.closest("[data-pagelist-tick-new]")) {
@@ -162,6 +164,7 @@ document.addEventListener("click", async event => {
     v.busy = true; pagelistRender();
     try {
       const data = await api("/api/pagelist/get", {id: v.job.id, ids: [...v.picked]});
+      yourLinksBox("pagelist").at = 0;  // fork v171: read again when you come back to this tab
       toast(`Getting ${data.queued} ${data.queued === 1 ? "album" : "albums"}: follow it in Queue & history.`);
       v.busy = false; downloadsView.tab = "queue"; showDownloads("queue"); return;
     } catch (error) { toast(error.message); }

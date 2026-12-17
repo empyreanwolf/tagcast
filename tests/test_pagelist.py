@@ -81,7 +81,7 @@ class Studio:
         got = []
 
         @classmethod
-        def get(cls, name, albums, songs=None):
+        def get(cls, name, albums, songs=None, pasted_url=""):
             cls.got.append((name, albums) if songs is None else (name, albums, songs))
             return {"id": "j1"}
 

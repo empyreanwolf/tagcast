@@ -413,7 +413,7 @@ class Handler(SimpleHTTPRequestHandler):
         elif url.path == "/api/phone/library":
             self._run(self.studio.phone.library_keys)
         elif url.path == "/api/links/status":
-            self._run(self.studio.anylinks.status)
+            self._run(lambda: self.studio.anylinks.status(query.get("box")))  # fork v171: one box's links
         elif url.path == "/api/downloads/queue":
             self._run(self.studio.download_manager.queue_view)
         elif url.path == "/api/downloads/history":
@@ -548,9 +548,10 @@ class Handler(SimpleHTTPRequestHandler):
             "/api/galaxy/search": lambda b: self.studio.galaxy.search(b.get("mode"), b.get("q"), b.get("source")),
             "/api/galaxy/album": lambda b: self.studio.galaxy.album(b.get("album"), b.get("artist"), b.get("source")),
             "/api/galaxy/add": lambda b: self.studio.galaxy.add(b.get("tracks"), b.get("album_artist"), b.get("total"), include_other=b.get("include_other") is True),
-            "/api/bandcamp/discography": lambda b: self.studio.bandcamp.discography(b.get("url")),
+            "/api/bandcamp/discography": lambda b: self.studio.bandcamp.discography_for_box(b.get("url")),
             "/api/bandcamp/album": lambda b: self.studio.bandcamp.album(b.get("url")),
-            "/api/bandcamp/add": lambda b: self.studio.bandcamp.add(b.get("url"), b.get("nums")),
+            "/api/bandcamp/add": lambda b: (self.studio.bandcamp.add_for_link(b.get("url"), b.get("nums"), b.get("pasted"))
+                                            if b.get("pasted") else self.studio.bandcamp.add(b.get("url"), b.get("nums"))),
             "/api/complete/scan": lambda b: self.studio.completion.scan(),
             "/api/complete/tracks": lambda b: self.studio.completion.missing_tracks(b.get("key")),
             "/api/uploader/scan": lambda b: self.studio.uploader.scan(b.get("folder")),
@@ -605,7 +606,7 @@ class Handler(SimpleHTTPRequestHandler):
             "/api/labels/view": lambda b: self.studio.labels.view(b.get("query"), b.get("label_id") or "",
                                                                   b.get("singles") is True, b.get("refresh") is True),
             "/api/labels/get": lambda b: self.studio.labels.get(b.get("rows")),
-            "/api/pagelist/read": lambda b: self.studio.pagelist.read(str(b.get("link") or "")[:2000], str(b.get("text") or ""), str(b.get("name") or "")[:80]),
+            "/api/pagelist/read": lambda b: self.studio.pagelist.read(str(b.get("link") or "")[:2000], str(b.get("text") or ""), str(b.get("name") or "")[:80], box="pagelist"),
             "/api/pagelist/flip": lambda b: self.studio.pagelist.flip(b.get("id"), b.get("ids")),
             "/api/pagelist/recheck": lambda b: self.studio.pagelist.recheck(b.get("id"), b.get("item"), b.get("artist"), b.get("album")),
             "/api/pagelist/get": lambda b: self.studio.pagelist.get(b.get("id"), b.get("ids")),
@@ -625,12 +626,15 @@ class Handler(SimpleHTTPRequestHandler):
             "/api/phone/queue": lambda b: self.studio.phone.receive(b.get("items")),
             "/api/phone/command": lambda b: self.studio.phone.command(str(b.get("action") or "")[:20], str(b.get("artist") or "")[:200], str(b.get("item") or "")[:40]),
             "/api/phone/done": lambda b: self.studio.phone.finish(str(b.get("id") or "")[:40]),
-            "/api/links/clear": lambda b: self.studio.anylinks.clear(),
+            "/api/links/clear": lambda b: self.studio.anylinks.clear(b.get("box")),
+            "/api/links/forget": lambda b: self.studio.anylinks.forget(b.get("url")),
+            "/api/links/retry": lambda b: self.studio.anylinks.retry(b.get("url")),
             "/api/links/any": lambda b: self.studio.anylinks.paste(str(b.get("lines") or "")[:100000]),
             "/api/more/split/plan": lambda b: self.studio.moresources.plan_split(
                 b.get("url"), str(b.get("tracklist") or "")[:20000], b.get("other") or "", b.get("method") or ""),
             "/api/more/split/confirm": lambda b: self.studio.moresources.confirm_split(b.get("id"), b),
-            "/api/more/links": lambda b: self.studio.moresources.add_links(b.get("lines"), b.get("mode") or ""),
+            "/api/more/links": lambda b: self.studio.moresources.add_links(b.get("lines"), b.get("mode") or "",
+                                                                             box="" if b.get("mode") else "more"),
             "/api/soulseek/settings": lambda b: self.studio.soulseek.save_settings(b),
             "/api/soulseek/start": lambda b: self.studio.soulseek.start(),
             "/api/soulseek/stop": lambda b: self.studio.soulseek.stop(),

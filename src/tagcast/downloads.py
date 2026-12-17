@@ -580,7 +580,14 @@ class Downloads:
         self._history_index = None
         self._library_index = (None, None)
         self.state["paused"] = bool(data.get("paused"))
-        self.pasted = pasted.Board()  # fork v157
+        # fork v157: what happened to each pasted link; v171: per link box, saved across restarts
+        try:
+            saved = studio._read(pasted.STATE_FILE)
+        except Exception:  # noqa: BLE001 - a broken file just starts the list empty
+            saved = None
+        self.pasted = pasted.Board(save=lambda data: studio._write(pasted.STATE_FILE, data),
+                                   saved=saved if isinstance(saved, dict) else None)
+        self.pasted.relink(self.state["queue"] + self.state["held"])
         self.workers = {}  # source name -> its download worker (Galaxy, Bandcamp, Soulseek)
         self._clock = time.time   # fork v114: kept apart so the stuck watcher never reads a clock a test has faked
         self._moved = {}       # fork v114: item id -> when its progress last changed

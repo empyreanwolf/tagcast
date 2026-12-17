@@ -11537,7 +11537,9 @@ test("v108: a link job the server no longer has stops the polling and shows its 
     moreView.linkJobs = {gone: {kind: "pick", index: 0}};
     moreLinksPoll([])`);
   assert.equal(Object.keys(p.run("moreView.linkJobs")).length, 0);
-  assert.match(p.run("moreLinksResultsHtml()"), /Failed[\s\S]*restarted before this link was read/);
+  // fork v171: a finished row's outcome is shown in "Your links"; the batch list only keeps rows that need you
+  assert.match(p.json("moreView.linkResults[0]").note, /restarted before this link was read/);
+  assert.equal(p.json("moreView.linkResults[0]").ok, false);
   assert.equal(p.run("downloadsBusy()"), false);
 });
 
@@ -11554,7 +11556,8 @@ test("v107: a Choose row shows Reading… right away, then resolves to its own r
     : {ok: true, json: async () => ({queue: [], held: [], jobs: []})});
   p.flushTimers(1500);
   await settle(); await settle(); await settle();
-  assert.match(p.run("moreLinksResultsHtml()"), /Split into 2 tracks queued/);
+  assert.match(p.json("moreView.linkResults[0]").note, /Split into 2 tracks queued/);  // fork v171: shown in "Your links"
+  assert.doesNotMatch(p.run("moreLinksResultsHtml()"), /Reading…/);
 });
 
 test("v72: Missing rows copy title, artist, album or all", async () => {
@@ -12911,4 +12914,28 @@ test("fork v170: no password box anywhere, so Chrome never offers to save a pass
   const dir = path.join(__dirname, "..", "src", "tagcast", "static");
   for (const f of fs.readdirSync(dir).filter(f => /\.(js|html)$/.test(f)))
     assert.doesNotMatch(fs.readFileSync(path.join(dir, f), "utf8"), /type=["']?password/, f);
+});
+
+test("fork v171: Your links shows each link's outcome, opens a list's songs, and offers Retry where it can", async () => {
+  const p = livePage(); await settle();
+  p.setFetch(async url => url.startsWith("/api/links/status") ? {ok: true, json: async () => ({lines: [
+    {url: "https://www.youtube.com/playlist?list=PL1", state: "downloading", title: "Mixtape · Artist", done: 3, total: 5, skipped: 1, failed: 0,
+     waiting: 0, source: "youtube", note: "", songs: [{title: "One", artist: "A", state: "done"}, {title: "Two", artist: "A", state: "busy"}]},
+    {url: "https://youtu.be/bad", state: "failed", title: "", done: 0, total: 0, failed: 0, note: "Video unavailable", songs: []}]})}
+    : {ok: true, json: async () => ({})});
+  await p.run('yourLinksLoad("more")');
+  let html = p.run('yourLinksListHtml("more")');
+  assert.match(html, /Downloading[\s\S]*3 of 5 downloaded · 1 skipped · via/);
+  assert.match(html, /Show 5 songs/);
+  assert.match(html, /Failed[\s\S]*Video unavailable[\s\S]*data-your-link-retry/);
+  p.run('yourLinksBox("more").open.add("https://www.youtube.com/playlist?list=PL1")');
+  html = p.run('yourLinksListHtml("more")');
+  assert.match(html, /your-link-songs[\s\S]*Downloaded<\/span> One[\s\S]*Downloading<\/span> Two/);
+  assert.doesNotMatch(p.run('yourLinksListHtml("bandcamp")'), /data-your-link-retry/, "no list loaded for Bandcamp");
+});
+
+test("fork v171: every link box draws its own Your links list", async () => {
+  const p = livePage(); await settle();
+  for (const [fn, box] of [["moreHtml()", "more"], ["bandcampHtml()", "bandcamp"], ["videoSplitHtml()", "split"], ["pagelistHtml()", "pagelist"]])
+    assert.match(p.run(fn), new RegExp(`id="your-links-${box}"`), fn);
 });

@@ -362,6 +362,7 @@ class MoreSources(YtdlpWorker):
             for k in old:
                 self._drop_plan(self.split_plans.pop(k))
             self.split_plans[plan["id"]] = plan
+        pasted.started(self.studio, plan["url"], "split")  # fork v171: a line on the Split box's list
         threading.Thread(target=self._run_plan, args=(plan, tracks, str(other or "").strip()), daemon=True,
                          name="more-split-plan").start()
         return {"id": plan["id"], "state": "running"}
@@ -424,6 +425,7 @@ class MoreSources(YtdlpWorker):
                 plan["audio"] = str(audio)
                 silences = video_split.parse_silences(text)
             cuts = video_split.plan_cuts(duration, lengths, anchors, silences)
+            pasted.note(self.studio, plan["url"], True, "Ready: check the cuts, then press Split")  # fork v171
             plan.update(state="ready", note="", duration=duration, album=album, album_artist=artist or tracks[0]["artist"],
                         title=info.get("title") or "", gaps=len(silences), crosscheck=bool(hints),
                         cuts=[{"title": t["title"], "artist": t["artist"], "start": round(c["start"], 1), "source": c["source"],
@@ -434,6 +436,8 @@ class MoreSources(YtdlpWorker):
         except Exception as error:  # noqa: BLE001 - shown to the user, never lost in the thread
             log.exception("Smart split plan failed")
             plan.update(state="failed", note=plain_error(str(error)) or "Something went wrong reading this video.")
+        if plan.get("state") == "failed":
+            pasted.note(self.studio, plan["url"], False, plan.get("note"))  # fork v171
 
     def split_plan(self, pid):
         plan = self.split_plans.get(str(pid or ""))
@@ -463,8 +467,10 @@ class MoreSources(YtdlpWorker):
         extra = {"year": str(body.get("year") or "")[:4]}
         if plan.get("audio"):
             extra["local_audio"] = plan["audio"]
-        result = self.add_split(plan["url"], chapters, body.get("album_artist") or plan["album_artist"],
-                                body.get("album") or plan["album"], link=plan["url"], extra=extra)
+        with pasted.for_link(self.studio, plan["url"]):  # fork v171: the split's songs count on its line
+            result = self.add_split(plan["url"], chapters, body.get("album_artist") or plan["album_artist"],
+                                    body.get("album") or plan["album"], link=plan["url"], extra=extra)
+        pasted.note(self.studio, plan["url"], True, f"{len(chapters)} tracks cut from the video")
         plan["used"] = True
         return {**result, "tracks": len(chapters)}
 
@@ -744,7 +750,7 @@ class MoreSources(YtdlpWorker):
         self.ensure_worker()
         return result
 
-    def add_links(self, text, mode=""):
+    def add_links(self, text, mode="", box=""):
         """YouTube, SoundCloud and Audiomack links, one per line (a song, an album, a set or a playlist).
 
         v63: a YouTube link with a list (``watch?v=…&list=…`` or ``playlist?list=…``) is not queued until
@@ -760,6 +766,9 @@ class MoreSources(YtdlpWorker):
         if not urls:
             raise MoreError("Paste at least one YouTube, Spotify, SoundCloud or Audiomack link.")
         job = {"id": secrets.token_hex(6), "state": "running", "done": 0, "total": len(urls), "results": []}
+        if box:  # fork v171: the link gets a line on its box's "Your links" list
+            for url in urls:
+                self.manager.pasted.start(url, box)
         with self._link_lock:
             # fork v108: finished jobs stay for 10 minutes (newest 30), not only until the next click -
             # a job that finished between two poll ticks used to vanish before the page saw its results,
@@ -785,7 +794,10 @@ class MoreSources(YtdlpWorker):
             except Exception as error:  # noqa: BLE001 - one bad link should never sink the whole job
                 log.exception("Reading %s failed", url)
                 result = {"line": url, "ok": False, "note": plain_error(str(error)) or "Something went wrong reading this link."}
-            self.manager.pasted.result(url, result.get("ok"), result.get("note"))
+            if result.get("choose"):  # fork v171: waiting for "this song" or "the whole list", not failed
+                self.manager.pasted.result(url, True, "Choose: this song or the whole list", choose=True)
+            else:
+                self.manager.pasted.result(url, result.get("ok"), result.get("note"))
             with self._link_lock:
                 job["results"].append(result)
                 job["done"] += 1

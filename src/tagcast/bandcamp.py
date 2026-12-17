@@ -25,6 +25,7 @@ from urllib.parse import urljoin, urlparse
 import requests
 
 from . import artist_match as match
+from . import pasted
 from .downloads import album_key, song_key
 from .galaxy import JobFailed, find_existing_by_title, image_mime
 from .library import LibraryError
@@ -280,6 +281,24 @@ class Bandcamp(FileWorker):
         return found
 
     # -- discography and albums -------------------------------------------------------------
+
+    def discography_for_box(self, url):
+        """fork v171: the Bandcamp tab's link box: the link gets a line on its "Your links" list."""
+        url = str(url or "").strip()
+        pasted.started(self.studio, url, "bandcamp")
+        try:
+            found = self.discography(url)
+        except Exception as error:
+            pasted.note(self.studio, url, False, str(error)[:300])
+            raise
+        n = len(found.get("releases") or [])
+        pasted.note(self.studio, url, True, f"{n} release{'' if n == 1 else 's'} found: pick what to download")
+        return found
+
+    def add_for_link(self, url, nums=None, link=""):
+        """fork v171: what this queues counts on the pasted Bandcamp link's line."""
+        with pasted.for_link(self.studio, str(link or "")):
+            return self.add(url, nums)
 
     def discography(self, url):
         """Every release of the artist of this link (album links give that artist's releases too)."""

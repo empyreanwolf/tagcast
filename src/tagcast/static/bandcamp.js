@@ -17,6 +17,7 @@ function bandcampHtml() {
       <input id="bandcamp-url" class="dl-path" maxlength="400" placeholder="https://artist.bandcamp.com, or an album or track link" aria-label="Bandcamp link" value="${escapeHtml(view.url)}">
       <button type="button" class="button primary" data-bandcamp-open ${view.loading ? "disabled" : ""}>Show releases</button></div>
     <p class="muted">Free 128 kbps MP3 streams only; nothing is bought. Files are tagged with cover and saved as Album Artist\\Album\\## - Title.mp3.</p>
+    ${yourLinksHtml("bandcamp")}
     <div id="bandcamp-list">${bandcampListHtml()}</div>`;
 }
 
@@ -80,6 +81,7 @@ async function bandcampOpen() {
   view.albums.clear(); view.open.clear(); bandcampRefreshList();
   try {
     const data = await api("/api/bandcamp/discography", {url: view.url});
+    yourLinksRefresh("bandcamp");  // fork v171
     if (request !== view.request) return;
     view.base = data.base;
     view.releases = data.selected ? [data.selected, ...data.releases.filter(u => u !== data.selected)] : data.releases;
@@ -87,6 +89,7 @@ async function bandcampOpen() {
     setActionStatus("#downloads-status", "");
   } catch (error) {
     if (request === view.request) downloadsError(error);
+    yourLinksRefresh("bandcamp");  // fork v171: a link that failed shows why
   } finally {
     if (request === view.request) { view.loading = false; bandcampRefreshList(); }
   }
@@ -112,11 +115,14 @@ async function bandcampAdd(urls, nums) {
   let queued = 0, held = 0;
   for (const url of urls) {
     try {
-      const r = await api("/api/bandcamp/add", nums ? {url, nums} : {url});
+      // fork v171: what this queues counts on the pasted link's line in "Your links"
+      const pastedLink = bandcampView.url || "";
+      const r = await api("/api/bandcamp/add", {url, ...(nums ? {nums} : {}), ...(pastedLink ? {pasted: pastedLink} : {})});
       queued += r.queued; held += r.held;
     } catch (error) { downloadsError(error); }
   }
   downloadsNote(`${queued} queued${held ? `, ${held} waiting in Needs your decision` : ""}.`);
+  yourLinksRefresh("bandcamp");
   await loadDownloads();
   for (const url of urls) await bandcampLoad(url);
 }

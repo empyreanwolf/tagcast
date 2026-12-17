@@ -20,8 +20,7 @@ function missingHtml() {
 }
 
 // fork v157: one line per pasted link, so you know whether it arrived before you remove its wish.
-const missingLinkStates = {reading: ["new", "Reading"], downloading: ["new", "Downloading"], done: ["have", "Downloaded"],
-  decide: ["partly", "Needs your decision"], failed: ["failed", "Failed"], skipped: ["downloaded", "Skipped"], note: ["downloaded", "Done"]};
+// fork v171: the rows and their states are yourlinks.js's (yourLinkRow), shared with every link box.
 
 function missingLinksHtml() {
   // Coming back to the tab: a decision made elsewhere has to show, so a stale list is read again.
@@ -32,16 +31,11 @@ function missingLinksHtml() {
   const phoneHtml = phone ? `<h4>Artists you queued on your phone</h4><ul class="dl-list dl-nofold missing-search-list">${phone}</ul>` : "";
   if (!missingView.links?.length) return phoneHtml;
   const rows = missingView.links.map(l => {
-    const [badge, label] = missingLinkStates[l.state] || missingLinkStates.note;
-    const count = l.total > 1 || (l.total && l.state === "downloading") ? `${l.done} of ${l.total}` : "";
-    const via = l.total && l.source ? `via ${downloadsSourceLabels[l.source] || l.source}` : "";
     // fork v158: when no source has a Spotify song, spodown is the last resort - you pass its bot check yourself.
     const spodown = l.state === "failed" && l.url.includes("open.spotify.com/")
       ? `<a class="button small wish-remove-one" href="https://spodown.com/en/" target="_blank" rel="noopener" data-missing-spodown="${escapeHtml(l.url)}" title="Copies the Spotify link, then opens spodown.com: paste it there">Open in spodown</a>` : "";
-    const detail = [count, via, l.failed && l.state !== "failed" ? `${l.failed} failed` : "", ["failed", "note"].includes(l.state) ? l.note : ""].filter(Boolean).join(" · ");
-    return `<li><span class="dl-badge ${badge}">${label}</span>
-      <div>${l.title ? `<b>${escapeHtml(l.title)}</b> ` : ""}<span class="muted">${escapeHtml(detail)}${detail ? " · " : ""}${escapeHtml(l.url)}</span></div>
-      ${spodown}${(l.wishes || []).map(w => `<button type="button" class="button small wish-remove-one" data-missing-link-remove="${escapeHtml(w.id)}" title="Remove “${escapeHtml(w.title)} · ${escapeHtml(w.artist)}” from the wishlist">Remove from Missing</button>`).join("")}</li>`;
+    const wishes = (l.wishes || []).map(w => `<button type="button" class="button small wish-remove-one" data-missing-link-remove="${escapeHtml(w.id)}" title="Remove “${escapeHtml(w.title)} · ${escapeHtml(w.artist)}” from the wishlist">Remove from Missing</button>`).join("");
+    return yourLinkRow(l, "missing", spodown + wishes);  // fork v171: the same row as every other link box
   }).join("");
   return `${phoneHtml}<h4>Your pasted links <button type="button" class="text-action" data-missing-links-clear>Clear</button></h4>
     <ul class="dl-list dl-nofold missing-search-list">${rows}</ul>`;
@@ -56,6 +50,7 @@ async function missingLinksLoad() {
   missingView.linksLoading = false;
   missingView.linksAt = Date.now();
   if ($("#missing-links")) $("#missing-links").innerHTML = missingLinksHtml();
+  if (typeof yourLinksBox === "function") yourLinksBox("missing").lines = missingView.links;  // fork v171
   const busy = missingView.links.some(l => l.state === "reading" || l.state === "downloading");
   if (busy && state.screen === "downloads" && downloadsView.tab === "missing") missingView.linkTimer = setTimeout(missingLinksLoad, 2000);
 }

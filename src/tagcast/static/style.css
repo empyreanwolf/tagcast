@@ -1460,3 +1460,9 @@ ul.dl-failed>li{border:1px solid #d9a39c;border-radius:8px;padding:10px 12px;mar
    with one as a sign-in form: "Save password?" with whatever you typed elsewhere (an artist name) as the username. */
 .secret-field { -webkit-text-security: disc; text-security: disc; font-family: inherit; }
 .secret-field::placeholder { -webkit-text-security: none; }
+
+/* fork v171: "Your links" under every link box */
+.your-links h4 { margin: 1rem 0 .35rem; }
+.your-link .dl-row-actions { display: flex; gap: .4rem; align-items: center; flex-wrap: wrap; }
+.your-link-songs { list-style: none; margin: .4rem 0 0; padding: 0; display: grid; gap: .2rem; font-size: .92em; }
+.your-link-songs .dl-badge { font-size: .78em; }

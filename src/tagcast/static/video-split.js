@@ -47,7 +47,7 @@ function videoSplitHtml() {
     <textarea class="dl-lines" rows="6" data-vsplit-field="tracklist" placeholder="Intro 1:38&#10;Work It Out 3:37&#10;…" aria-label="Tracklist">${escapeHtml(v.tracklist)}</textarea>
     <div class="dl-actions"><label>Timing <select data-vsplit-field="method"><option value="tracklist" ${method === "tracklist" ? "selected" : ""}>Tracklist + quiet gaps</option><option value="youtube" ${method === "youtube" ? "selected" : ""}>YouTube's own times</option></select></label>
       <button type="button" class="button primary" data-vsplit-find ${v.busy || plan?.state === "running" ? "disabled" : ""}>Find the cuts</button></div>
-    ${v.error ? `<p class="dl-have" role="alert">${escapeHtml(v.error)}</p>` : ""}${body}</details>`;
+    ${v.error ? `<p class="dl-have" role="alert">${escapeHtml(v.error)}</p>` : ""}${body}${yourLinksHtml("split")}</details>`;
 }
 
 // fork v149: drop the preview (or stop waiting for the video to be read); the link and tracklist stay for another try.
@@ -68,6 +68,7 @@ async function splitFind() {
   } catch (error) { v.error = error.message || String(error); }
   v.busy = false;
   renderDownloads();
+  yourLinksRefresh("split");  // fork v171
   if (v.id && v.plan?.state === "running") splitPoll();
 }
 
@@ -82,6 +83,7 @@ async function splitPoll() {
   } catch (error) { v.error = error.message || String(error); v.plan = null; v.id = ""; }
   if (state.screen === "downloads") renderDownloads();
   if (v.plan?.state === "running") v.timer = setTimeout(splitPoll, 2000);
+  else yourLinksRefresh("split");  // fork v171: ready or failed, the line says so
 }
 
 async function splitConfirm() {
@@ -96,6 +98,7 @@ async function splitConfirm() {
   } catch (error) { v.error = error.message || String(error); }
   v.busy = false;
   renderDownloads();
+  yourLinksRefresh("split");  // fork v171
 }
 
 document.addEventListener("click", event => {

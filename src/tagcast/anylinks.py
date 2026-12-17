@@ -55,21 +55,45 @@ class AnyLinks:
             raise LibraryError("Paste at least one link (YouTube, Spotify, SoundCloud, Audiomack, Bandcamp or any page).")
         plan = [{"line": u, "kind": kind_of(u)} for u in urls]
         for p in plan:
-            self.studio.download_manager.pasted.start(p["line"])  # fork v157
+            self.studio.download_manager.pasted.start(p["line"], "missing")  # fork v157; v171: its box
         threading.Thread(target=self._run, args=(plan,), daemon=True, name="any-links").start()
         counts = {k: sum(1 for p in plan if p["kind"] == k) for k in ("more", "bandcamp", "page")}
         return {"links": plan, "counts": counts}
 
-    def status(self):
-        """fork v157: how each pasted link is doing, with the wishes a saved one satisfies."""
+    def status(self, box=None):
+        """fork v157: how each pasted link is doing, with the wishes a saved one satisfies. v171: one box's links."""
         manager = self.studio.download_manager
         with manager.lock:
             listed = {i.get("id") for i in manager.state["queue"] + manager.state["held"]}
-        return {"lines": manager.pasted.view(listed, self.studio.wishlist.view()["items"])}
+        box = box if box in pasted.BOXES else ("missing" if box is None else None)
+        return {"box": box, "lines": manager.pasted.view(listed, self.studio.wishlist.view()["items"], box)}
 
-    def clear(self):
-        self.studio.download_manager.pasted.clear()
-        return self.status()
+    def clear(self, box=None):
+        box = box if box in pasted.BOXES else "missing"
+        self.studio.download_manager.pasted.clear(box)
+        return self.status(box)
+
+    def forget(self, url):
+        """fork v171: take one line off its list."""
+        board = self.studio.download_manager.pasted
+        with board.lock:
+            box = (board.lines.get(str(url or "")) or {}).get("box", "missing")
+        board.forget(str(url or ""))
+        return self.status(box)
+
+    def retry(self, url):
+        """fork v171: read a link again, in the box it was pasted in (Bandcamp / Split / From a page reopen there)."""
+        board = self.studio.download_manager.pasted
+        url = str(url or "").strip()
+        with board.lock:
+            box = (board.lines.get(url) or {}).get("box", "missing")
+        if box == "missing":
+            self.paste(url)
+        elif box == "more":
+            self.studio.moresources.add_links(url, "", box="more")
+        else:
+            raise LibraryError("Open this link again in its tab to pick what to download.")
+        return self.status(box)
 
     def _note(self, url, ok, note):
         board = getattr(getattr(self.studio, "download_manager", None), "pasted", None)

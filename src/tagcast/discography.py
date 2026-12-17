@@ -28,7 +28,7 @@ import threading
 import time
 from collections import Counter
 
-from . import activity, featured, vinyl
+from . import activity, featured, pasted, vinyl
 from . import artist_match as match
 from .downloads import FEAT_BRACKET, album_key
 from .galaxy import FALLBACK_SOURCES, GalaxyBlocked, GalaxyError, find_song, sim
@@ -709,7 +709,7 @@ class Discography:
 
     # -- getting the missing ones ----------------------------------------------------------------
 
-    def get(self, name, albums=None, songs=None, source=""):
+    def get(self, name, albums=None, songs=None, source="", pasted_url=""):
         name = match.clean(name)
         albums, songs = list(albums or [])[:200], list(songs or [])[:100]
         if not name or not (albums or songs):
@@ -722,7 +722,8 @@ class Discography:
                "total": len(albums) + len(songs), "log": [], "albums": albums, "songs": songs, "gen": self._stop_gen}
         self.jobs = {k: v for k, v in self.jobs.items() if v["state"] == "running"} | {job["id"]: job}
         self._save_line()
-        threading.Thread(target=self._run, args=(job, albums, songs), daemon=True, name="get-missing").start()
+        threading.Thread(target=self._run_for, args=(job, albums, songs, pasted_url or pasted.current()), daemon=True,
+                         name="get-missing").start()
         return job
 
     def get_all(self, name, singles=False, source=""):
@@ -855,6 +856,11 @@ class Discography:
             self.restored += job["total"]
             self.jobs[job["id"]] = job
             threading.Thread(target=self._run, args=(job, albums, songs), daemon=True, name="get-missing").start()
+    def _run_for(self, job, albums, songs, link):
+        """fork v171: the songs this job queues count on that pasted link's line (From a page, a pasted page link)."""
+        with pasted.tag(link or ""):
+            self._run(job, albums, songs)
+
     def _run(self, job, albums, songs):
         # fork v113: one job at a time, first come first served. "From a page" starts one job per artist;
         # all at once they flooded the sources with searches and got Galaxy blocked.

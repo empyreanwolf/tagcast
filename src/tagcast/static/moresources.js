@@ -87,13 +87,16 @@ function moreLinksHtml() {
     <p class="muted">YouTube, Spotify, SoundCloud or Audiomack links, one per line: a song, an album, a set or a playlist. A playlist downloads every song as one album (album = playlist name, tracks in order). Spotify links get Spotify's own tags and cover (through spotDL). Tidal, Apple Music, Deezer, Amazon Music, Qobuz and song.link links work too: Tagcast reads which song or album it is and finds it on YouTube.</p>
     <textarea id="more-lines" class="dl-lines" rows="4" maxlength="20000" aria-label="Music links" placeholder="https://www.youtube.com/playlist?list=…">${escapeHtml(v.lines)}</textarea>
     <div class="dl-actions"><button type="button" class="button primary" data-more="links">⬇ Download links</button></div>
-    <div id="more-links-results">${moreLinksResultsHtml()}</div>`;
+    <div id="more-links-results">${moreLinksResultsHtml()}</div>
+    ${yourLinksHtml("more")}`;
 }
 
 function moreLinksResultsHtml() {
   const v = moreView;
   if (!v.linkResults) return "";
-  return `<ul class="dl-list dl-nofold">${v.linkResults.map((r, i) => r.reading ? `<li><span class="dl-badge partly">Reading…</span>
+  // fork v171: only the rows that need you (reading, choose) stay here; every link's outcome is in "Your links" below
+  if (!v.linkResults.some(r => r.reading || r.choose)) return "";
+  return `<ul class="dl-list dl-nofold">${v.linkResults.map((r, i) => !(r.reading || r.choose) ? "" : r.reading ? `<li><span class="dl-badge partly">Reading…</span>
     <div><b>${escapeHtml(r.line)}</b></div></li>`
     : r.choose ? `<li><span class="dl-badge partly">Choose</span>
     <div><b>${escapeHtml(r.title || r.line)}</b><div class="muted">${escapeHtml(r.line)}</div></div>
@@ -125,6 +128,7 @@ async function moreStartLinks(lines) {
   } catch (error) { setActionStatus("#downloads-status", error.message || String(error)); return; }
   downloadsPoll();
   renderDownloads();
+  yourLinksRefresh("more");  // fork v171
 }
 
 async function moreStartPick(index, mode) {
@@ -184,6 +188,7 @@ function moreLinksPoll(jobs) {
   // re-render; otherwise just refresh the results list (never the textarea you may be typing in).
   if (linesChanged) renderDownloads();
   else if (rowsChanged && $("#more-links-results")) $("#more-links-results").innerHTML = moreLinksResultsHtml();
+  if (rowsChanged || linesChanged) yourLinksRefresh("more");  // fork v171
 }
 
 async function moreQueue(indexes) {

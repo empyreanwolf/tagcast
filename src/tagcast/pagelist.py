@@ -26,7 +26,7 @@ from urllib.parse import urlparse
 import requests
 
 from . import artist_match as match
-from . import vinyl
+from . import pasted, vinyl
 from .library import LibraryError
 from .sources import SourceError
 
@@ -524,10 +524,19 @@ class PageList:
         job["state"] = "done"
         self._save()
 
-    def read(self, link="", pasted="", name=""):
-        if not (link or "").strip() and not (pasted or "").strip():
+    def read(self, link="", pasted_text="", name="", box=""):
+        if not (link or "").strip() and not (pasted_text or "").strip():
             raise PageError("Paste a page link, or the text of the page.")
-        found = dedupe(self.collect(link, pasted))
+        try:
+            found = dedupe(self.collect(link, pasted_text))
+        except Exception as error:
+            if link and box:  # fork v171: a page that can't be read still gets its line, with why
+                pasted.started(self.studio, link, box)
+                pasted.note(self.studio, link, False, str(error)[:300])
+            raise
+        if not found and link and box:
+            pasted.started(self.studio, link, box)
+            pasted.note(self.studio, link, False, "No list of songs or albums found on this page")
         if not found and re.search(r"(?:facebook\.com|fb\.watch|instagram\.com|tiktok\.com|vimeo\.com)/", link or "", re.I):
             raise PageError("That's a single video, not a list of songs or albums, so there's nothing to look up here.")  # fork v168
         if not found:
@@ -539,6 +548,10 @@ class PageList:
                                  "song": bool(f.get("song")), "state": "checking", "cover": "", "status": "", "you_have": []})
         with self.lock:
             self.jobs = {k: v for k, v in self.jobs.items() if v["state"] == "running"} | {job["id"]: job}
+        if link:  # fork v171: a line on the box's "Your links" list (a link pasted on Missing already has one)
+            job["link"] = link
+            if box:
+                pasted.started(self.studio, link, box)
         threading.Thread(target=self._verify, args=(job,), daemon=True, name="page-list").start()
         return self.view(job["id"])
 
@@ -552,6 +565,10 @@ class PageList:
                     item["state"] = "unsure"
                 job["done"] += 1
             self._finish(job)
+            link = job.get("link")
+            if link:  # fork v171
+                new = sum(1 for i in job["items"] if i.get("status") in ("new", "partly"))
+                pasted.note(self.studio, link, True, f"{len(job['items'])} rows found, {new} you don't have yet: tick what to get")
         finally:
             self._finish_job(job)
 
@@ -628,7 +645,11 @@ class PageList:
             else:
                 albums.append({"title": i["album"], "status": "partly" if i["status"] == "partly" else "missing", "deezer_id": i.get("deezer_id"),
                                "origin": origin})
-        jobs = [self.studio.discography.get(artist, albums, songs)["id"] for artist, (albums, songs) in by_artist.items()]
+        link = job.get("link", "")  # fork v171: what these searches queue counts on the page link's line
+        extra = {"pasted_url": link} if link else {}
+        jobs = [self.studio.discography.get(artist, albums, songs, **extra)["id"] for artist, (albums, songs) in by_artist.items()]
+        if link:
+            pasted.note(self.studio, link, True, f"{len(chosen)} rows being searched")
         return {"queued": len(chosen), "jobs": jobs, "skipped_vinyl": skipped_vinyl}
 
     def get_status(self, job_ids):
