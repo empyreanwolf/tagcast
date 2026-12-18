@@ -381,6 +381,54 @@ class Bandcamp(FileWorker):
         result = self.manager.submit(items, "bandcamp", pre_check=on_disk, album=nums is None)
         return {**result, "album": release["title"]}
 
+    def add_many(self, urls, link="", nums=None):
+        """fork v173: queue albums in the background and answer at once, so the page stays clickable while its
+        releases are still being checked. Each album is read (one Bandcamp read per second, shared with the checks)
+        and queued in turn; what fails is logged and, for a pasted link, noted on its "Your links" line."""
+        urls = [str(u) for u in (urls or []) if str(u or "").strip()][:500]
+        if "_bg_pending" not in self.__dict__:
+            self._bg_pending = set()
+        if not urls:
+            raise BandcampError("Nothing to download.")
+        with self._bg_lock:
+            fresh = [u for u in urls if u not in self._bg_pending]
+            self._bg_pending.update(fresh)
+        if fresh:
+            threading.Thread(target=self._add_many, args=(fresh, str(link or ""), nums), daemon=True,
+                             name="bandcamp-add").start()
+        return {"started": len(fresh), "already": len(urls) - len(fresh)}
+
+    _bg_lock = threading.Lock()
+    _bg_pending = set()
+
+    def _add_many(self, urls, link, nums):
+        queued = held = 0
+        skipped = []
+        try:
+            with pasted.for_link(self.studio, link):
+                for url in urls:
+                    try:
+                        r = self.add(url, nums)
+                        queued += r.get("queued", 0)
+                        held += r.get("held", 0)
+                    except Exception as error:  # noqa: BLE001 - one album's failure never stops the rest
+                        skipped.append(url.rsplit("/", 1)[-1])
+                        log.info("Bandcamp album not queued (%s): %s", url, error)
+                    finally:
+                        with self._bg_lock:
+                            self._bg_pending.discard(url)
+        finally:
+            with self._bg_lock:
+                self._bg_pending.difference_update(urls)
+        log.info("Bandcamp: %d songs queued, %d waiting for a decision, %d albums skipped", queued, held, len(skipped))
+        if link and len(urls) > 1:
+            pasted.note(self.studio, link, True, f"{len(urls) - len(skipped)} albums queued"
+                        + (f", {len(skipped)} with nothing free to stream" if skipped else ""))
+
+    def busy_urls(self):
+        with self._bg_lock:
+            return sorted(self._bg_pending)
+
     # -- finding an artist's albums for "get missing" ------------------------------------
 
     def find_artist(self, name, albums=()):

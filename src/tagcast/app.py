@@ -550,6 +550,7 @@ class Handler(SimpleHTTPRequestHandler):
             "/api/galaxy/add": lambda b: self.studio.galaxy.add(b.get("tracks"), b.get("album_artist"), b.get("total"), include_other=b.get("include_other") is True),
             "/api/bandcamp/discography": lambda b: self.studio.bandcamp.discography_for_box(b.get("url")),
             "/api/bandcamp/album": lambda b: self.studio.bandcamp.album(b.get("url")),
+            "/api/bandcamp/add_many": lambda b: self.studio.bandcamp.add_many(b.get("urls"), b.get("pasted"), b.get("nums")),  # fork v173
             "/api/bandcamp/add": lambda b: (self.studio.bandcamp.add_for_link(b.get("url"), b.get("nums"), b.get("pasted"))
                                             if b.get("pasted") else self.studio.bandcamp.add(b.get("url"), b.get("nums"))),
             "/api/complete/scan": lambda b: self.studio.completion.scan(),

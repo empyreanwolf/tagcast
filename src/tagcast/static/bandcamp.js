@@ -4,7 +4,7 @@
 // Partly / Downloaded before / Missing, loaded one album at a time. Download the whole
 // discography, an album, or single songs (Bandcamp's free 128 kbps streams). Songs you may
 // already have wait in Needs your decision.
-const bandcampView = {url: "", base: "", releases: [], albums: new Map(), open: new Set(), filter: "all", loading: false, request: 0};
+const bandcampView = {url: "", base: "", releases: [], albums: new Map(), open: new Set(), filter: "all", loading: false, request: 0, queued: new Set()};
 const bandcampStatus = {have: "Have", partly: "Partly", downloaded: "Downloaded before", new: "Missing"};
 
 function bandcampThumb(url, cls = "") {
@@ -27,7 +27,11 @@ function bandcampHtml() {
 function bandcampTargetUrls(view) {
   return view.releases.filter(u => {
     const a = view.albums.get(u);
-    return a && a.tracks && a.status !== "have" && (view.filter === "all" || a.status === view.filter);
+    if (view.queued?.has(u)) return false;
+    // fork v173: releases not checked yet count too (with "All"), so the button works before the list is done;
+    // purchase-only albums (nothing free to stream) and ones that failed to load are left out
+    if (!a || a === "loading") return view.filter === "all" || view.filter === "new";
+    return a.tracks && (Array.isArray(a.tracks) ? a.tracks.length : a.tracks) > 0 && !a.error && a.status !== "have" && (view.filter === "all" || a.status === view.filter);
   });
 }
 
@@ -40,7 +44,9 @@ function bandcampListHtml() {
   const waiting = view.releases.length - view.releases.filter(u => view.albums.has(u) && view.albums.get(u) !== "loading").length;
   const shown = view.releases.filter(u => view.filter === "all" || view.albums.get(u)?.status === view.filter || (view.filter === "new" && !view.albums.get(u)?.tracks));
   const targets = bandcampTargetUrls(view);
-  const label = view.filter === "all" ? `⬇ Download discography (${targets.length} not complete)` : `⬇ Download shown (${targets.length})`;
+  const unchecked = targets.filter(u => !view.albums.get(u)?.tracks).length;
+  const label = view.filter === "all"
+    ? `⬇ Download discography (${targets.length}${unchecked ? `, ${unchecked} not checked yet` : " not complete"})` : `⬇ Download shown (${targets.length})`;
   return `<div class="dl-actions"><strong>${view.releases.length} releases on ${escapeHtml(view.base.replace("https://", ""))}</strong>
       ${counts.map(([s, n]) => `<span class="dl-badge ${s === "new" ? "new" : s}">${n} ${bandcampStatus[s]}</span>`).join(" ")}
       ${waiting ? `<span class="muted">checking ${waiting} more…</span>` : ""}</div>
@@ -54,13 +60,13 @@ function bandcampListHtml() {
 
 function bandcampReleaseHtml(url) {
   const a = bandcampView.albums.get(url), open = bandcampView.open.has(url);
-  if (!a || a === "loading") return `<li class="bandcamp-release">${bandcampThumb("")}<div><b>${escapeHtml(decodeURIComponent(url.split("/").pop()).replace(/-/g, " "))}</b><div class="muted">${a === "loading" ? "Checking…" : "Waiting…"}</div></div></li>`;
+  if (!a || a === "loading") return `<li class="bandcamp-release">${bandcampThumb("")}<div><b>${escapeHtml(decodeURIComponent(url.split("/").pop()).replace(/-/g, " "))}</b><div class="muted">${a === "loading" ? "Checking…" : "Waiting…"}${bandcampView.queued?.has(url) ? ' · <span class="dl-badge new">Queued</span>' : ` <button type="button" class="text-action" data-bandcamp-add="${escapeHtml(url)}">⬇ Download now</button>`}</div></div></li>`;
   if (a.error) return `<li class="bandcamp-release">${bandcampThumb("")}<div><b>${escapeHtml(url.split("/").pop())}</b><div class="error-text">${escapeHtml(a.error)}</div></div></li>`;
   return `<li class="bandcamp-release ${a.status}">
     ${bandcampThumb(a.thumb, "galaxy-album-art")}
     <div class="bandcamp-release-body"><div><b>${escapeHtml(a.title)}</b> <span class="muted">· ${escapeHtml(a.artist)}${a.year ? ` · ${a.year}` : ""} · ${a.tracks.length} ${a.tracks.length === 1 ? "song" : "songs"}${a.unavailable ? ` · ${a.unavailable} purchase-only` : ""}</span></div>
       <div class="dl-actions"><span class="dl-badge ${a.status === "new" ? "new" : a.status}">${bandcampStatus[a.status]}${a.have && a.status === "partly" ? ` (${a.have} of ${a.tracks.length})` : ""}</span>
-        <button type="button" class="button small" data-bandcamp-add="${escapeHtml(url)}" ${a.tracks.length ? "" : "disabled"}>⬇ Download album</button>
+        ${bandcampView.queued?.has(url) ? '<span class="dl-badge new">Queued</span>' : `<button type="button" class="button small" data-bandcamp-add="${escapeHtml(url)}" ${a.tracks.length ? "" : 'disabled title="Nothing on this album can be streamed for free (purchase only)"'}>⬇ Download album</button>`}
         <button type="button" class="text-action" data-bandcamp-toggle="${escapeHtml(url)}" aria-expanded="${open}">${open ? "Hide songs" : "Show songs"}</button>
         <a class="text-action" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">Open on Bandcamp ↗</a></div>
       ${open ? `<table class="dl-table galaxy-table"><tbody>${a.tracks.map(t => `<tr><td>${t.num}</td><td>${escapeHtml(t.title)}${t.artist !== a.artist ? ` <span class="muted">· ${escapeHtml(t.artist)}</span>` : ""}</td>
@@ -77,7 +83,7 @@ async function bandcampOpen() {
   view.url = $("#bandcamp-url").value.trim();
   if (!view.url) { toast("Paste a Bandcamp link."); return; }
   const request = ++view.request;
-  Object.assign(view, {loading: true, releases: [], base: "", filter: "all"});
+  Object.assign(view, {loading: true, releases: [], base: "", filter: "all", queued: new Set()});
   view.albums.clear(); view.open.clear(); bandcampRefreshList();
   try {
     const data = await api("/api/bandcamp/discography", {url: view.url});
@@ -111,6 +117,26 @@ async function bandcampLoad(url, request = bandcampView.request) {
   if (request === bandcampView.request) bandcampRefreshList();
 }
 
+// fork v173: albums are queued in the background on the server; the page answers at once and the list keeps
+// loading. Songs you may already have still wait in Needs your decision.
+async function bandcampQueue(urls) {
+  const view = bandcampView;
+  urls = urls.filter(u => !view.queued.has(u));
+  if (!urls.length) return;
+  urls.forEach(u => view.queued.add(u));
+  bandcampRefreshList();
+  try {
+    const r = await api("/api/bandcamp/add_many", {urls, ...(view.url ? {pasted: view.url} : {})});
+    downloadsNote(`Queuing ${urls.length} ${urls.length === 1 ? "album" : "albums"} in the background${r.already ? ` (${r.already} already on the way)` : ""}. You can keep going.`);
+  } catch (error) {
+    urls.forEach(u => view.queued.delete(u));
+    downloadsError(error);
+    bandcampRefreshList();
+  }
+  yourLinksRefresh("bandcamp");
+  setTimeout(() => { if (typeof loadDownloads === "function") loadDownloads(); yourLinksRefresh("bandcamp"); }, 4000);
+}
+
 async function bandcampAdd(urls, nums) {
   let queued = 0, held = 0;
   for (const url of urls) {
@@ -134,13 +160,10 @@ document.addEventListener("click", event => {
   const toggle = target.closest("[data-bandcamp-toggle]");
   if (toggle) { const u = toggle.dataset.bandcampToggle; bandcampView.open.has(u) ? bandcampView.open.delete(u) : bandcampView.open.add(u); bandcampRefreshList(); return; }
   const add = target.closest("[data-bandcamp-add]");
-  if (add) { downloadsRun(() => bandcampAdd([add.dataset.bandcampAdd])); return; }
+  if (add) { bandcampQueue([add.dataset.bandcampAdd]); return; }  // fork v173: no waiting on other clicks
   const song = target.closest("[data-bandcamp-song]");
-  if (song) { downloadsRun(() => bandcampAdd([song.dataset.bandcampSong], [Number(song.dataset.num)])); return; }
-  if (target.closest("[data-bandcamp-all]")) {
-    const urls = bandcampTargetUrls(bandcampView);
-    if (confirm(`Queue ${urls.length} releases? Songs you may already have wait in Needs your decision.`)) downloadsRun(() => bandcampAdd(urls));
-  }
+  if (song) { bandcampAdd([song.dataset.bandcampSong], [Number(song.dataset.num)]).catch(downloadsError); return; }  // fork v173: never waits on another click
+  if (target.closest("[data-bandcamp-all]")) bandcampQueue(bandcampTargetUrls(bandcampView));  // fork v173: no pop-up
 });
 
 document.addEventListener("change", event => {

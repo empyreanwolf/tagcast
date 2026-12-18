@@ -39,3 +39,42 @@ class LabelPageTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BackgroundAddTests(unittest.TestCase):
+    def test_add_many_answers_at_once_and_queues_each_album_in_turn(self):
+        import threading
+        from tagcast import pasted
+        from tagcast.bandcamp import Bandcamp, BandcampError
+        b = Bandcamp.__new__(Bandcamp)
+        manager = type("M", (), {})()
+        manager.pasted = pasted.Board()
+        b.studio = type("S", (), {"download_manager": manager})()
+        gate, done, seen = threading.Event(), threading.Event(), []
+
+        def add(url, nums=None):
+            gate.wait(2)
+            seen.append(url)
+            if url.endswith("/paid"):
+                raise BandcampError("None of these songs can be streamed")
+            if len(seen) == 3:
+                done.set()
+            return {"queued": 2, "held": 0}
+        b.add = add
+        manager.pasted.start("https://x.bandcamp.com", "bandcamp")
+        r = b.add_many(["https://x.bandcamp.com/album/a", "https://x.bandcamp.com/album/paid", "https://x.bandcamp.com/album/b"],
+                       "https://x.bandcamp.com")
+        self.assertEqual(r["started"], 3)
+        self.assertEqual(seen, [], "answered before reading any album")
+        self.assertEqual(b.add_many(["https://x.bandcamp.com/album/a"])["already"], 1, "the same album isn't queued twice")
+        gate.set()
+        self.assertTrue(done.wait(3))
+        import time
+        for _ in range(150):  # the line's note is written just after the last album
+            line = manager.pasted.view(set(), [], "bandcamp")[0]
+            if "albums queued" in line["note"]:
+                break
+            time.sleep(0.02)
+        self.assertIn("2 albums queued, 1 with nothing free to stream", line["note"])
+        with self.assertRaises(BandcampError):
+            b.add_many([])

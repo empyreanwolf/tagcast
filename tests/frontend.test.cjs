@@ -12939,3 +12939,24 @@ test("fork v171: every link box draws its own Your links list", async () => {
   for (const [fn, box] of [["moreHtml()", "more"], ["bandcampHtml()", "bandcamp"], ["videoSplitHtml()", "split"], ["pagelistHtml()", "pagelist"]])
     assert.match(p.run(fn), new RegExp(`id="your-links-${box}"`), fn);
 });
+
+test("fork v173: Download discography works before every release is checked, without a pop-up, in the background", async () => {
+  const p = page(); await settle();
+  const posts = [];
+  p.setFetch(async (url, options) => {
+    if (url === "/api/bandcamp/add_many") { posts.push(JSON.parse(options.body)); return {ok: true, json: async () => ({started: 3, already: 0})}; }
+    return {ok: true, json: async () => ({lines: [], queue: [], held: [], jobs: []})};
+  });
+  p.run(`state.screen = "downloads"; downloadsView.tab = "bandcamp";
+    bandcampView.url = "https://x.bandcamp.com"; bandcampView.releases = ["/a", "/b", "/c", "/d", "/e"];
+    bandcampView.albums = new Map([["/a", {status: "new", tracks: [{}]}], ["/b", {status: "have", tracks: [{}]}],
+      ["/c", {status: "new", tracks: [], unavailable: 9}], ["/d", "loading"]]);
+    bandcampView.base = "x.bandcamp.com"; bandcampView.filter = "all"; bandcampView.queued = new Set()`);
+  assert.match(p.run("bandcampListHtml()"), /Download discography \(3, 2 not checked yet\)/);
+  p.run('downloadsView.busy = true');  // another download still running: this one does not wait for it
+  await p.run('bandcampQueue(bandcampTargetUrls(bandcampView))');
+  assert.deepEqual(posts[0].urls, ["/a", "/d", "/e"], "purchase-only /c and the one you have are left out");
+  assert.equal(posts[0].pasted, "https://x.bandcamp.com");
+  assert.match(p.run("bandcampListHtml()"), /Queued/);
+  assert.deepEqual(JSON.parse(JSON.stringify(p.run("bandcampTargetUrls(bandcampView)"))), [], "nothing queued twice");
+});
